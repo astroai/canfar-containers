@@ -399,7 +399,7 @@ print(d.get('joined_workers', 0))
 
 canfar_ps_field() {
     local match_key="$1" match_val="$2" want_field="$3"
-    canfar ps -a --json 2>/dev/null | python3 -c "
+    canfar ps -a -o json 2>/dev/null | python3 -c "
 import json, sys
 match_key, match_val, want_field = sys.argv[1:4]
 raw = sys.stdin.read().strip()
@@ -439,7 +439,7 @@ cleanup() {
         canfar delete --force "${SESSION_ID}" 2>/dev/null || true
     fi
     # Prune leftover headless workers from this run if manager API was unreachable.
-    canfar ps --json 2>/dev/null | python3 -c "
+    canfar ps -o json 2>/dev/null | python3 -c "
 import json, sys
 raw = sys.stdin.read()
 for m in ('[', '{'):
@@ -724,7 +724,7 @@ PYEOF'
     AS_SEEN=0
     deadline=$((SECONDS + 600))
     while (( SECONDS < deadline )); do
-        AS_JSON="$(canfar ps --json 2>/dev/null || true)"
+        AS_JSON="$(canfar ps -o json 2>/dev/null || true)"
         AS_SEEN="$(printf '%s' "${AS_JSON}" | python3 -c "
 import json, sys
 raw = sys.stdin.read()
@@ -780,7 +780,7 @@ print(sum(1 for r in rows if str(r.get('name') or '').startswith('ray-as-') and 
     # node idle — budget idle timeout plus generous margin.
     deadline=$((SECONDS + 120 + RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES * 180))
     while (( SECONDS < deadline )); do
-        AS_JSON="$(canfar ps --json 2>/dev/null || true)"
+        AS_JSON="$(canfar ps -o json 2>/dev/null || true)"
         AS_LEFT="$(printf '%s' "${AS_JSON}" | python3 -c "
 import json, sys
 raw = sys.stdin.read()

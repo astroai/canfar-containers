@@ -60,7 +60,7 @@ cleanup() {
     # (e.g. Skaha catalog race) and an orphan would otherwise stay alive and
     # consume the user's 3-session quota.
     local orphan_id
-    orphan_id="$(canfar ps -a --json 2>/dev/null | python3 -c "
+    orphan_id="$(canfar ps -a -o json 2>/dev/null | python3 -c "
 import json, sys
 raw = sys.stdin.read().strip()
 for m in ('[', '{'):
@@ -116,8 +116,12 @@ fi
 # Capture create output without `|| \` under `set -e` — failed creates often
 # still land in Skaha, and fragile `||` continuations have mis-executed the
 # canfar banner (`@canfar`) as a shell command when CREATE_OUT was replayed.
+# A tag Harbor has not labelled yet (a release candidate) is "unknown" to Skaha:
+# launch it with the registry credential (CANFAR_REGISTRY__USERNAME/SECRET).
+PRIVATE=()
+[[ -n "${CANFAR_REGISTRY__USERNAME:-}" && -n "${CANFAR_REGISTRY__SECRET:-}" ]] && PRIVATE=(--private)
 set +e
-CREATE_OUT="$(canfar create --name "${SESSION_NAME}" --cpu "${CPU}" \
+CREATE_OUT="$(canfar create "${PRIVATE[@]}" --name "${SESSION_NAME}" --cpu "${CPU}" \
     --memory "${MEMORY}" "${KIND}" "${FULL_IMAGE}" 2>&1)"
 CREATE_RC=$?
 set -e
@@ -142,7 +146,7 @@ SESSION_ID="$(
 # Catalog lag is common after a client-side create timeout: retry the name
 # probe with backoff before declaring failure.
 resolve_session_id_by_name() {
-    canfar ps -a --json 2>/dev/null | python3 -c "
+    canfar ps -a -o json 2>/dev/null | python3 -c "
 import json, sys
 raw = sys.stdin.read().strip()
 for m in ('[', '{'):
@@ -183,7 +187,7 @@ echo "Waiting for Running..."
 deadline=$((SECONDS + TIMEOUT))
 status=""
 while (( SECONDS < deadline )); do
-    status="$(canfar ps --json 2>/dev/null | python3 -c "
+    status="$(canfar ps -o json 2>/dev/null | python3 -c "
 import json, sys
 sid = sys.argv[1]
 raw = sys.stdin.read().strip()
@@ -276,6 +280,12 @@ fi
 
 # studio: token redirect path must be armed (Skaha Connect omits ?token=).
 if [[ "${IMAGE}" == *studio ]]; then
+    # The supervisor logs the capture a few seconds after the services start.
+    for _ in $(seq 1 18); do
+        grep -q 'dsh web token captured for Skaha Connect redirect' "${LOGS}" && break
+        sleep 5
+        canfar logs "${SESSION_ID}" >"${LOGS}" 2>&1 || true
+    done
     if ! grep -q 'dsh web token captured for Skaha Connect redirect' "${LOGS}"; then
         echo "Studio logs missing dsh web token capture — Connect URL will 401." >&2
         FAILURES=$((FAILURES + 1))

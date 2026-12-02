@@ -137,7 +137,7 @@ session_status() {
 
 canfar_ps_field() {
     local match_key="$1" match_val="$2" want_field="$3"
-    canfar ps -a --json 2>/dev/null | python3 -c "
+    canfar ps -a -o json 2>/dev/null | python3 -c "
 import json, sys
 
 match_key, match_val, want_field = sys.argv[1:4]

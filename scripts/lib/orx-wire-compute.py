@@ -3,7 +3,7 @@
 Called from openresearch startup. Never fails the session.
 - If a manager Jobs URL is already known (ASTROAI_RAY_JOBS_ADDRESS, which orx
   itself reads, or CANFAR_RAY_JOBS_ADDRESS), wire orx (``ray.json``).
-- Else discover a Running/Pending ray-manager session via `canfar ps --json`
+- Else discover a Running/Pending ray-manager session via `canfar ps -o json`
   and derive the Jobs URL from its connect URL (or a persisted connect URL).
 - Never set defaultBackend=ray without an address — orx would fall through to
   localhost:8265 and confuse first-run users.
@@ -67,7 +67,7 @@ def _orx_config_dir() -> Path:
 def canfar_sessions(*, timeout: int = 30) -> list[dict[str, Any]]:
     if shutil.which("canfar") is None:
         return []
-    rc, out, _err = _run(["canfar", "ps", "--json"], timeout=timeout)
+    rc, out, _err = _run(["canfar", "ps", "-o", "json"], timeout=timeout)
     if rc != 0:
         return []
     data = _parse_json_blob(out)
