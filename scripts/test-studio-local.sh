@@ -184,6 +184,11 @@ docker exec "${NAME}" bash -c 'mkdir -p /scratch/src/demo && cd /scratch/src/dem
 st="$(steps)"
 jget '[s for s in d if s["id"]=="code"][0]["action"]["op"]' <<<"${st}" | grep -qx save_snapshot \
     || fail "unsaved code does not nudge Save now: ${st}"
+# Open tabs, as the tab strip posts them (they travel inside the snapshot).
+tabs='{"tabs": [{"id": "agent", "files": []}, {"id": "jupyter", "files": ["demo/a.ipynb"]}], "active": "jupyter"}'
+[[ "$(post session/tabs "${tabs}" | jget 'd["source"]')" == "live" ]] || fail "POST session/tabs through the proxy failed"
+page="$(req -b "${JAR}" -H 'Sec-Fetch-Dest: document' "${BASE}/lab/")"
+grep -q 'astroai-tabs-config' <<<"${page}" || fail "tab strip not injected"
 resp="$(req -X POST -H 'X-Canfar-Lab: 1' -H 'Content-Type: application/json' -d '{"name": "smoke"}' \
     "${BASE}/lab/api/snapshots")"
 job_id="$(jget 'd["job"]["id"]' <<<"${resp}")" || fail "save did not start a job: ${resp}"
@@ -211,10 +216,13 @@ docker exec "${NAME}" grep -q 'print(42)' /scratch/src/demo/main.py \
     || fail "returning session did not restore the snapshot into \$SCRATCH/src"
 docker exec "${NAME}" grep -q 'print(43)' /scratch/src/demo/later.py \
     || fail "the shutdown save did not carry the last change to the next session"
+t2="$(req "${BASE}/lab/api/session/tabs")"
+[[ "$(jget 'd["source"].startswith("snapshot:"), d["active"], d["tabs"][1]["files"]' <<<"${t2}")" == "True jupyter ['demo/a.ipynb']" ]] \
+    || fail "open tabs did not come back with the restore: ${t2}"
 ob="$(onboarding)"
 [[ "$(jget 'd["kind"]' <<<"${ob}")" == "returning" ]] || fail "returning user not recognised: ${ob}"
 code="$(req -b "${JAR}" -H 'Sec-Fetch-Dest: document' -o /dev/null -w '%{http_code}' "${BASE}/")"
 [[ "${code}" == "200" ]] || fail "returning user was not sent straight to the Chat tab (${code})"
 
 echo "OK: Studio Connect, Chat + Settings tabs, code folder switch + restart, private agent data,"
-echo "    save, shutdown save, auto-restore in a new session (${IMAGE})"
+echo "    save, shutdown save, auto-restore (code + tabs) in a new session (${IMAGE})"
