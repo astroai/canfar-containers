@@ -34,6 +34,12 @@ mkdir -p "${_julia_write}" 2>/dev/null || true
 export JULIA_DEPOT_PATH="${_julia_write}:/opt/astroai/julia/depot"
 unset _julia_write
 
+# Payne Zero compiles numba kernels and builds synthesis caches on first use.
+# The checkout under /opt is read-only, so both caches go on scratch (per
+# session). Point them at a /arc/projects folder to keep them across sessions.
+export PAYNE_ZERO_NUMBA_CACHE_DIR="${PAYNE_ZERO_NUMBA_CACHE_DIR:-${SCRATCH:-/tmp}/payne-zero/numba-atmosphere}"
+export PAYNE_ZERO_SYNTHESIS_CACHE_DIR="${PAYNE_ZERO_SYNTHESIS_CACHE_DIR:-${SCRATCH:-/tmp}/payne-zero/synthesis}"
+
 # pykurucz is a repo checkout, not an installed distribution.
 case ":${PYTHONPATH:-}:" in
     *":/opt/astroai/pykurucz:"*) ;;

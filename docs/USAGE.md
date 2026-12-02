@@ -174,7 +174,8 @@ PATH includes `/opt/astroai/venv/improc/bin`, sourcextractor++, and SkyMaker.
 
 | Area | Tools |
 |------|--------|
-| Detection / catalog | `source-extractor` (`sextractor`), sourcextractor++, `scamp`, `tractor`, IRAF |
+| Detection / catalog | `source-extractor` (`sextractor`), sourcextractor++, `scamp`, `tractor` |
+| IRAF 2.18 (+ NOAO) | `cl` (classic CL), `ecl` / `irafcl` (ECL) |
 | Deblending / scene modeling | `scarlet`, `scarlet2` (JAX) |
 | Simulation | `skymaker`, `stuff` |
 | Cosmic rays / clean | `astroscrappy`, `lacosmic`, `ccdproc` helpers |
@@ -197,6 +198,14 @@ environment. torch (`torchfits` / `torchsky` / `torchregress`), TensorFlow
 ngmix is imported with that same interpreter.
 sourcextractor++ and SkyMaker (`sky`, `skymaker`) are binaries on PATH.
 
+IRAF: run `cl` or `ecl` from any folder. Your IRAF state lives in
+`~/.iraf/` (`uparm`, `imdir`, `cache`); the global login file is
+`/etc/iraf/login.cl`, so no `mkiraf` is needed. Put your own settings in
+`~/.iraf/loginuser.cl`, or in `loginuser.cl` in a project folder. An old
+`login.cl` made by `mkiraf` in the folder you start from overrides the
+global one; if the CL reports "Error while reading login.cl", move it aside.
+IRAF scratch files (`tmp$`) go to `$TMPDIR`, or `/tmp` when that is missing.
+
 A complete Stuff → SkyMaker → SExtractor simulation workflow (generate a
 synthetic galaxy field, render it, extract sources) is in
 `examples/improc/simulate_field.sh` — see `examples/improc/README.md`.
@@ -218,6 +227,7 @@ Input is a reduced 1D spectrum. No instrument pipelines.
 | Area | Tools |
 |------|--------|
 | Stellar atmospheres | Julia `Korg` (+ `Korg.Fit`), Turbospectrum NLTE (`babsma_lu`, `bsyn_lu`), TSFitPy, `synspec` / `synple`, `moogpy`, `pymoog`, pyKurucz (`/opt/astroai/pykurucz`), iNNterpol (`/opt/astroai/iNNterpol`) |
+| GPU synthesis / fitting | Payne Zero (`payne-zero-atmosphere`, `payne-zero-synthesis`, `payne-zero-fit-apogee`; CUDA torch) |
 | Population / SED | FSPS (`SPS_HOME=/opt/astroai/fsps`), `astro-prospector`, `astro-sedpy`, `astroARIADNE` |
 | Fitting | `pysme-astro`, pPXF, FERRE (`ferre`) |
 | Spectrum Python | `specutils`, `specreduce`, `pyspeckit`, `spectres`, `lmfit` |
@@ -259,6 +269,7 @@ to each other so a second copy is not required.
   isochrones/            MIST bolometric corrections (ISOCHRONES)
   dustmaps/              dustmaps data_dir
   grids/ferre/           FERRE model grids
+  payne-zero/source_catalogs/  Payne Zero atomic and molecular line catalogs (7.3 GB)
 ```
 
 Build the shared synspec/synple lists on the mount with
@@ -282,6 +293,29 @@ python scripts/download_data.py
 Pass that catalog path to `synthe_py`. iNNterpol reads its weights from the
 working directory: `cd /opt/astroai/iNNterpol` for ATLAS9, or
 `iNNterpol_MARCS` / `iNNterpol_PHOENIX` for the other grids.
+
+Payne Zero (`/opt/astroai/payne-zero`, BSD-3) computes 1D LTE atmospheres on
+CPU and synthetic spectra on GPU (`torch` CUDA 12, the same line as improc).
+The physics tables and initializer checkpoints are in the image; the line
+catalogs are `payne-zero/source_catalogs/` on the mount. Stage them once from
+a full checkout:
+
+```bash
+git clone https://github.com/tingyuansen/payne-zero.git && cd payne-zero
+git lfs pull --include="source_data_files/source_catalogs/**"
+rsync -a source_data_files/source_catalogs/ /specproc-data/payne-zero/source_catalogs/
+```
+
+Numba kernels and synthesis caches build on first use (10–20 min) into
+`$SCRATCH/payne-zero/`. Set `PAYNE_ZERO_NUMBA_CACHE_DIR` and
+`PAYNE_ZERO_SYNTHESIS_CACHE_DIR` to a `/arc/projects` folder to keep them
+between sessions. Fast synthesis from labels:
+
+```bash
+payne-zero-synthesis --effective-temperature 5777 --log-surface-gravity 4.44 \
+  --metallicity 0 --alpha-enhancement 0 --microturbulence-km-s 1 \
+  --wl-start-nm 500 --wl-end-nm 510 --r-grid 20000 --out sun.npz
+```
 
 `fetch_spectra_cache` writes into the image venv, which session users cannot
 update. Put the ARIADNE spectra on the mount instead.

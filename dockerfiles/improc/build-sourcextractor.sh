@@ -58,17 +58,25 @@ apt-get update
 apt-get install -y --no-install-recommends "${DEV_PKGS[@]}" "${RUNTIME_PKGS[@]}"
 
 echo "=== ONNX Runtime 1.26 CPU ==="
-curl -fsSL -o /tmp/onnx.tgz \
-    https://github.com/microsoft/onnxruntime/releases/download/v1.26.0/onnxruntime-linux-x64-1.26.0.tgz
-rm -rf /tmp/onnx
-mkdir -p /tmp/onnx
-tar -xzf /tmp/onnx.tgz -C /tmp/onnx
-onnx_src="$(find /tmp/onnx -mindepth 1 -maxdepth 1 -type d | head -1)"
-rm -rf /usr/local/onnxruntime
-mkdir -p /usr/local/onnxruntime
-cp -a "${onnx_src}/include" /usr/local/onnxruntime/include
-cp -a "${onnx_src}/lib" /usr/local/onnxruntime/lib
-rm -rf /tmp/onnx /tmp/onnx.tgz
+# github.com/microsoft/onnxruntime is gone (404). Microsoft's NuGet package
+# carries the same linux-x64 C/C++ library and headers.
+ORT_VERSION=1.26.0
+ORT_SHA256=50cc3772668f04b8373ad65a36793f94699bc4e818f6e691fc68f1578c38ce42
+curl -fsSL --retry 3 -o /tmp/onnx.nupkg \
+    "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ORT_VERSION}/microsoft.ml.onnxruntime.${ORT_VERSION}.nupkg"
+echo "${ORT_SHA256}  /tmp/onnx.nupkg" | sha256sum -c -
+rm -rf /tmp/onnx /usr/local/onnxruntime
+mkdir -p /tmp/onnx /usr/local/onnxruntime/lib
+unzip -q /tmp/onnx.nupkg 'build/native/include/*' 'runtimes/linux-x64/native/*' -d /tmp/onnx
+cp -a /tmp/onnx/build/native/include /usr/local/onnxruntime/include
+cp -a /tmp/onnx/runtimes/linux-x64/native/. /usr/local/onnxruntime/lib/
+# NuGet ships only libonnxruntime.so, whose SONAME is libonnxruntime.so.1:
+# restore the soname links the release tarball had, or SE++ fails at runtime.
+mv /usr/local/onnxruntime/lib/libonnxruntime.so "/usr/local/onnxruntime/lib/libonnxruntime.so.${ORT_VERSION}"
+ln -s "libonnxruntime.so.${ORT_VERSION}" /usr/local/onnxruntime/lib/libonnxruntime.so.1
+ln -s libonnxruntime.so.1 /usr/local/onnxruntime/lib/libonnxruntime.so
+chmod -R a+rX /usr/local/onnxruntime
+rm -rf /tmp/onnx /tmp/onnx.nupkg
 test -f /usr/local/onnxruntime/include/onnxruntime_cxx_api.h
 test -e /usr/local/onnxruntime/lib/libonnxruntime.so
 

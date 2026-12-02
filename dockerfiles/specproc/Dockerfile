@@ -37,13 +37,14 @@ RUN chmod a+rx /opt/astroai/specproc-link-data.sh
 # Julia 1.11. Korg lives in its own project so the depot is not a user home.
 RUN ARCH="$(uname -m)" \
     && case "${ARCH}" in \
-         x86_64) JARCH=x64; JMACH=x86_64 ;; \
-         aarch64) JARCH=aarch64; JMACH=aarch64 ;; \
+         x86_64) JARCH=x64; JMACH=x86_64; JSHA=b36363356d7a05eaf8b7b9e7a91c710f6bd3d2940be4d4e6d14b9a9f2927de35 ;; \
+         aarch64) JARCH=aarch64; JMACH=aarch64; JSHA=a2071f0654d1d6af4381cba650b9f790f5f8bb7a570e51e378de8bcf67ff623e ;; \
          *) echo "unsupported arch: ${ARCH}" >&2; exit 1 ;; \
        esac \
-    && JULIA_VERSION=1.11.6 \
+    && JULIA_VERSION=1.11.9 \
     && curl -fsSL -o /tmp/julia.tar.gz \
          "https://julialang-s3.julialang.org/bin/linux/${JARCH}/1.11/julia-${JULIA_VERSION}-linux-${JMACH}.tar.gz" \
+    && echo "${JSHA}  /tmp/julia.tar.gz" | sha256sum -c - \
     && mkdir -p /opt/astroai/julia \
     && tar -xzf /tmp/julia.tar.gz -C /opt/astroai/julia --strip-components=1 \
     && ln -sf /opt/astroai/julia/bin/julia /usr/local/bin/julia \
@@ -218,8 +219,8 @@ RUN chmod a+r /etc/profile.d/specproc.sh \
 # photometric SEDs across PHOENIX, BT-Settl, and Kurucz. iNNterpol interpolates
 # ATLAS9, MARCS, and PHOENIX structures. Atmosphere grids, dust maps, filters,
 # and the Kurucz line lists stay on the mount. The emulator weights are small
-# and are pulled; GFALL is a symlink into SPECPROC_DATA. pyrre and CPU torch
-# are not installed.
+# and are pulled; GFALL is a symlink into SPECPROC_DATA. pyrre is not
+# installed; torch comes with Payne Zero (below).
 ENV PYTHONPATH=/opt/astroai/pykurucz
 RUN set -euo pipefail \
     && PY=/opt/astroai/venv/specproc/bin/python \
@@ -252,6 +253,48 @@ RUN set -euo pipefail \
     && rm -rf /root/.cache /tmp/* \
     && chmod -R a+rX /opt/astroai/venv/specproc
 
+# Payne Zero (BSD-3): 1D LTE atmospheres (numba, CPU) and spectral synthesis
+# (PyTorch, CUDA). It needs torch, so this layer adds CUDA 12 torch from the
+# cu126 index (the CUDA line improc uses); iNNterpol and the pyKurucz emulator
+# can use it too. The checkout is the install (its data paths are relative to
+# it). Only the small LFS objects are pulled: the physics tables and the three
+# initializer checkpoints (~140 MB). The 7.3 GB source catalogs are the mount
+# (payne-zero/source_catalogs). Numba and synthesis caches go to scratch
+# (specproc-profile.sh), so nothing is prewarmed here.
+RUN set -euo pipefail \
+    && PY=/opt/astroai/venv/specproc/bin/python \
+    && PZ=/opt/astroai/payne-zero \
+    && GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 \
+         https://github.com/tingyuansen/payne-zero.git "${PZ}" \
+    && git -C "${PZ}" rev-parse HEAD \
+    && git -C "${PZ}" lfs pull \
+         --include="source_data_files/atmosphere_tables/**,source_data_files/synthesis_tables/**,source_data_files/atmosphere_emulator/**" \
+         --exclude="source_data_files/source_catalogs/**" \
+    && uv pip install --python "${PY}" \
+         --index-url https://download.pytorch.org/whl/cu126 \
+         --extra-index-url https://pypi.org/simple \
+         --index-strategy unsafe-best-match \
+         "torch==2.14.1+cu126" \
+         -e "${PZ}" \
+    && "${PY}" -c "import torch; assert '+cu' in torch.__version__, torch.__version__" \
+    && "${PY}" "${PZ}/payne_zero_atmosphere/install_runtime_data.py" install-initializers \
+         --generated-manifest "${PZ}/source_data_files/generated_asset_manifest.json" \
+         --source-root "${PZ}/source_data_files" \
+         --destination-root "${PZ}/source_data_files" \
+         --include-direct-xh \
+    && "${PY}" -c "from payne_zero_atmosphere.direct_abundance import load_direct_abundance_initializer as f; f(enable_experimental=True, device='cpu')" \
+    && "${PY}" -c 'import hashlib, json, pathlib, sys; r = pathlib.Path(sys.argv[1]); fs = [f for f in json.loads((r / "runtime_data_manifest.json").read_text())["files"] if not f["path"].startswith("source_catalogs/")]; bad = [f["path"] for f in fs if hashlib.sha256((r / f["path"]).read_bytes()).hexdigest() != f["sha256"]]; sys.exit("payne-zero tables not pulled from LFS: " + ", ".join(bad)) if bad else print(f"payne-zero: {len(fs)} runtime tables verified")' \
+         "${PZ}/source_data_files" \
+    && rm -rf "${PZ}/source_data_files/source_catalogs" \
+    && ln -s /specproc-data/payne-zero/source_catalogs "${PZ}/source_data_files/source_catalogs" \
+    && rm -rf "${PZ}/.git" "${PZ}/.cache" \
+    && for c in payne-zero-atmosphere payne-zero-synthesis; do \
+         test -x "/opt/astroai/venv/specproc/bin/${c}"; \
+       done \
+    && uv cache clean \
+    && rm -rf /root/.cache /tmp/* \
+    && chmod -R a+rX "${PZ}" /opt/astroai/venv/specproc
+
 # Precompile cache is not part of the image. The first `using Korg` writes it
 # to the first entry of JULIA_DEPOT_PATH (scratch in a session, /tmp here).
 ENV JULIA_DEPOT_PATH=/tmp/julia-compile:/opt/astroai/julia/depot
@@ -270,5 +313,7 @@ RUN chmod a+r /opt/astroai/specproc-smoke.py \
     && grep -q Korg "${JULIA_PROJECT}/Project.toml" \
     && find /opt/astroai/julia/depot/artifacts -name SDSS_MARCS_atmospheres.h5 -type l | grep -q . \
     && test ! -d /opt/astroai/julia/depot/compiled \
-    && HOME=/opt/astroai/pymoog-home /opt/astroai/venv/specproc/bin/python /opt/astroai/specproc-smoke.py \
-    && rm -rf /opt/astroai/pymoog-home/.sme /opt/astroai/pymoog-home/.cache /root/.sme /root/.cache
+    && HOME=/opt/astroai/pymoog-home PAYNE_ZERO_NUMBA_CACHE_DIR=/tmp/pz-numba PAYNE_ZERO_SYNTHESIS_CACHE_DIR=/tmp/pz-synthesis \
+         /opt/astroai/venv/specproc/bin/python /opt/astroai/specproc-smoke.py \
+    && rm -rf /opt/astroai/pymoog-home/.sme /opt/astroai/pymoog-home/.cache /root/.sme /root/.cache \
+         /tmp/pz-numba /tmp/pz-synthesis /opt/astroai/payne-zero/.cache
