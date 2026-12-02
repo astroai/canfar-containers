@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # Resolve RAY_VERSION_EXPECTED from env, build stamp, or installed package.
-set -euo pipefail
+# Sourced by startup-ray-manager.sh: shell options only when run directly.
 
 ray_version_expected() {
     if [[ -n "${RAY_VERSION_EXPECTED:-}" ]]; then
@@ -16,5 +16,6 @@ ray_version_expected() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    set -euo pipefail
     ray_version_expected
 fi

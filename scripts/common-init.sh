@@ -28,6 +28,9 @@ if [[ -f /etc/profile.d/specproc.sh ]]; then
     source /etc/profile.d/specproc.sh
 fi
 astroai_boot_log "common-init:profile.d done"
+# Clusters a session starts use ray-manager/ray-worker at the image's own tag;
+# a dev build ("local") has no such tag on Harbor, so use canfar-lab's default.
+[[ "${RAY_IMAGE_TAG:-}" == "local" ]] && unset RAY_IMAGE_TAG
 
 _cache_dirs=(
     "${CANFAR_LAB_BIN_DIR:-${SCRATCH:+${SCRATCH}/.local/bin}}"
@@ -51,14 +54,22 @@ _cache_dirs=(
 
 for d in "${_cache_dirs[@]}"; do
     [[ -n "${d}" ]] || continue
-    mkdir -p "${d}"
+    # A full /arc quota or a read-only mount must not end the session (bash -e).
+    mkdir -p "${d}" 2>/dev/null || astroai_boot_log "common-init:WARN cannot create ${d}"
 done
 chmod 700 "${HOME}/.ssh" 2>/dev/null || true
 astroai_boot_log "common-init:dirs ready"
 
-if [[ -n "${TMPDIR:-}" ]]; then
-    mkdir -p "${TMPDIR}"
-fi
+# TMPDIR must exist: mktemp, pip, Jupyter and IRAF (tmp$) fail on a missing one.
+# Checked again after `canfar-lab env export`, which may point it elsewhere.
+_astroai_ensure_tmpdir() {
+    [[ -n "${TMPDIR:-}" ]] || return 0
+    if ! { mkdir -p "${TMPDIR}" 2>/dev/null && [[ -w "${TMPDIR}" ]]; }; then
+        astroai_boot_log "common-init:WARN TMPDIR=${TMPDIR} not writable; using /tmp"
+        export TMPDIR=/tmp
+    fi
+}
+_astroai_ensure_tmpdir
 
 command -v astroai_quota_startup_check &>/dev/null && astroai_quota_startup_check
 astroai_boot_log "common-init:quota done"
@@ -108,6 +119,7 @@ fi
 if command -v canfar-lab >/dev/null 2>&1; then
   astroai_boot_log "common-init:env export"
   eval "$(canfar-lab env export 2>/dev/null)" || true
+  _astroai_ensure_tmpdir
   astroai_boot_log "common-init:env export done"
   if [[ "${ASTROAI_SESSION_KIND:-}" == "notebook" || "${ASTROAI_LAB_ENSURE_KERNEL:-}" == "1" ]]; then
     # Scratch-safe default kernel — notebook sessions only (slow pip install).
@@ -124,7 +136,7 @@ if command -v canfar-lab >/dev/null 2>&1; then
     case "${ASTROAI_SESSION_KIND:-}" in
       # marimo runs its own `agent setup marimo` in startup — avoid lock race.
       # studio: its Settings tab restores agents itself (canfar lab web --restore).
-      openresearch|vscode) _agent_setup=bg ;;
+      openresearch|vscode) _agent_setup="bg" ;;
       *) _agent_setup=0 ;;
     esac
   fi
@@ -157,7 +169,7 @@ if command -v canfar-lab >/dev/null 2>&1; then
       canfar-lab --yes agent setup
       _rc=$?
       echo "---- $(date -u +%Y-%m-%dT%H:%M:%SZ) agent setup end exit=${_rc} ----"
-    } >>"${_agent_log}" 2>&1 || _rc=$?
+    } >>"${_agent_log}" 2>&1 || _rc=1  # the log could not be opened
     rm -f "${_agent_state}/agent-setup-pending"
     # One line in canfar logs even though detail stays in agent-setup.log.
     if [[ "${_rc}" -ne 0 ]]; then
@@ -183,5 +195,6 @@ if command -v canfar-lab >/dev/null 2>&1; then
 fi
 
 unset CANFAR_LAB_PROFILE_LOADED
+unset -f _astroai_ensure_tmpdir
 trap - ERR
 astroai_boot_log "common-init:done"

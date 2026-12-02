@@ -5,13 +5,13 @@ ARG REGISTRY=images.canfar.net
 ARG OWNER=astroai
 ARG BASE_NAME=base
 ARG TAG=local
-ARG STARSHIP_VERSION=1.26.0
-ARG STARSHIP_SHA256_X64=b7c232b0e8249d8e55a40beb79c5c43a7d370f3f9408bd215deb0170daeaadf3
-ARG STARSHIP_SHA256_ARM64=dc30189378d2f2e287384e8a805d3f95ad1df64cf0e8c36aa9201516028aed6b
+ARG STARSHIP_VERSION=1.27.0
+ARG STARSHIP_SHA256_X64=10c8eb4cb3b761d9bf59ea828444c2dab36c900b7d69a69e08814b286969df89
+ARG STARSHIP_SHA256_ARM64=341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d
 # 0.4.0 stubs getHyperlinkUri()→null (OSC 8 links dead). next.20 wires the WASM URI API.
 ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
 ARG NODE_PTY_VERSION=1.1.0
-ARG WS_VERSION=8.21.3
+ARG WS_VERSION=8.23.1
 
 FROM ${REGISTRY}/${OWNER}/${BASE_NAME}:${TAG}
 
@@ -102,6 +102,7 @@ RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
         "ws@${WS_VERSION}" \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/ghostty-vt.wasm \
+    && (cd /opt/ghostty-web && node -e 'require("@lydell/node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}).onExit((e) => process.exit(e.exitCode))') \
     && chmod -R a+rX /opt/ghostty-web
 
 COPY scripts/common-init.sh scripts/startup-terminal.sh /cadc/
