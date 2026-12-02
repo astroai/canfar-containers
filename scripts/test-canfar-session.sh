@@ -306,8 +306,15 @@ rm -f "${LOGS}"
 # studio: tab strip on the Chat page, Terminal and Settings tabs answer.
 if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == *studio ]]; then
     BASE="${URL%/}"
-    # Authed HTML may require following token redirect once.
-    ROOT_HTML="$(curl -skL --max-time 30 "${URL}" || true)"
+    # Browse like a browser: keep the cookie the ?token= hop sets, and send
+    # Sec-Fetch-Dest. A new session's first visit opens the Lab checklist, so
+    # load the root twice and check the Chat page from the second load.
+    JAR="$(mktemp)"
+    curl -skL -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' -o /dev/null \
+        --max-time 30 "${URL}" || true
+    ROOT_HTML="$(curl -skL -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' \
+        --max-time 30 "${URL}" || true)"
+    rm -f "${JAR}"
     if ! grep -q 'astroai-tabs-config' <<<"${ROOT_HTML}"; then
         echo "Studio tab strip missing from the Chat page." >&2
         FAILURES=$((FAILURES + 1))
