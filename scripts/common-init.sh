@@ -96,15 +96,15 @@ if [[ ! -f "${_state}/welcomed" ]]; then
 
   Welcome to AstroAI on CANFAR!
   ─────────────────────────────
-  canfar-lab init <name>     New project       canfar-lab cluster start
-  canfar-lab clone <repo>    Clone from GitHub  canfar-lab run train.py --cpus 2
-  canfar-lab help            Command list       less /opt/astroai/USAGE.md
+  canfar lab init <name>     New project       canfar lab cluster start
+  canfar lab clone <repo>    Clone from GitHub  canfar lab run train.py --cpus 2
+  canfar lab --help          Command list       less /opt/astroai/USAGE.md
 
   Storage: $SRCDIR (code)  $SCRATCH (data/caches)  /arc (shared across sessions)
-  Persist: canfar-lab save / git push  (session disks die with the session; $SRCDIR survives container OOM)
-  Agents:  canfar-lab agent setup              # configs + MCP/rules (first time)
+  Persist: canfar lab save / git push  (session disks die with the session; $SRCDIR survives container OOM)
+  Agents:  canfar lab agent setup              # configs + MCP/rules (first time)
            npx skills add astroai/canfar-skills   # skill packs (skills.sh)
-           canfar-lab agent install codex      # public release — no GitHub login
+           canfar lab agent install codex      # public release — no GitHub login
 WELCOME
         if [[ "${ASTROAI_SESSION_KIND:-}" == "terminal" ]]; then
             printf '\n\033[1;36m%s\033[0m\n' "  Tmux: Ctrl-b c (new tab)  Ctrl-b n/p (switch)  Ctrl-b z (zoom)"

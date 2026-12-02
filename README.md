@@ -30,7 +30,7 @@ flowchart TB
 | **AstroAI** | This product: GitHub [`astroai`](https://github.com/astroai), Harbor project `astroai`, images and tools |
 | **CANFAR** | Hosting platform: portal, Skaha, auth, `/arc`, scheduling |
 | **`canfar`** | Platform CLI — login, create/list/delete sessions |
-| **`astroai`** | In-session CLI: project env, Ray cluster/jobs, agents |
+| **`canfar lab`** | In-session CLI (package `canfar-lab`, a `canfar` plugin): project env, save/resume, Ray cluster/jobs, agents |
 | **`images.canfar.net/astroai/*`** | AstroAI images on CANFAR Harbor (host ≠ product name) |
 
 ## Sessions
@@ -56,12 +56,12 @@ Not in `make build-all` (still buildable; Studio covers them): `marimo`, `vscode
 | Doc | Audience |
 |-----|----------|
 | [docs/USAGE.md](docs/USAGE.md) | Session users — first session, storage, tools |
-| [astroai USAGE](https://github.com/astroai/canfar-lab/blob/main/docs/USAGE.md) | `astroai` CLI detail |
+| [canfar-lab USAGE](https://github.com/astroai/canfar-lab/blob/main/docs/USAGE.md) | `canfar lab` CLI detail |
 | [docs/RAY.md](docs/RAY.md) | Ray clusters — manager + workers |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Developers — clone, build, test, PRs |
 | [docs/OPERATORS.md](docs/OPERATORS.md) | Maintainers — push, register, smoke tests |
 
-In-session: `canfar-lab help` · `less /opt/astroai/USAGE.md`
+In-session: `canfar lab --help` · `less /opt/astroai/USAGE.md`
 
 ## Build and test
 
@@ -108,7 +108,7 @@ examples/      improc + Ray smokes
 - **Same images for CPU and GPU** — choose the node in the portal; CUDA/ML stacks via pixi/uv in the project.
 - **Bake graph:** untagged `python` stage → fat `base` → `studio` / `terminal`, `openscience`, `openresearch`, `improc` → `improc-studio`, `specproc` → `specproc-studio`, and `ray-manager`. Slim `ray-base` (from that python stage, not published) → `ray-worker`. `marimo`, `vscode`, `notebook` and the science terminal/notebook variants are outside `build-all`. Python deps float at build from `config/*.txt` (latest PyPI `canfar-lab`; Studio images take a wheel from `../canfar-lab/dist` when there is one).
 - **One Python:** `PYTHON_VERSION` (default `3.13`) is shared by `base`, `ray-worker`, `ray-manager`, `improc`, and `specproc`. uv is forbidden from downloading a second interpreter (`UV_PYTHON_DOWNLOADS=never`); science/Ray venvs use `uv venv --python python3` and `assert-image-python`.
-- **Fast session disks:** `WORK` is `$SCRATCH/src` when `/srcdir` is the container overlay (OOM-fragile) and `/scratch` is a volume; `SCRATCH` (`/scratch`) holds data and caches. Both are session-private. `/arc/home` and `/arc/projects` are shared across sessions. Persist with `canfar-lab save` / `git push`.
+- **Fast session disks:** `WORK` is `$SCRATCH/src` when `/srcdir` is the container overlay (OOM-fragile) and `/scratch` is a volume; `SCRATCH` (`/scratch`) holds data and caches. Both are session-private. `/arc/home` and `/arc/projects` are shared across sessions. Persist with `canfar lab save` / `git push`.
 - **Skaha types:** Contributed listen on **5000**; Notebook on **8888**.
 - **Auth at the edge:** Session UIs trust CANFAR TLS + portal login. Use these images only behind an authenticating reverse proxy.
 
@@ -118,7 +118,7 @@ Heavy site software: [CVMFS on CANFAR](https://github.com/opencadc/canfar/blob/m
 
 | Repo | Role |
 |------|------|
-| [astroai/canfar-lab](https://github.com/astroai/canfar-lab) | In-session CLI (`astroai`) |
+| [astroai/canfar-lab](https://github.com/astroai/canfar-lab) | In-session CLI (`canfar lab`) |
 | [opencadc/canfar](https://github.com/opencadc/canfar) | Platform client |
 | [opencadc/science-platform](https://github.com/opencadc/science-platform) | Skaha / Helm (platform team) |
 

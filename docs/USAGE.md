@@ -8,19 +8,19 @@ This file ships inside images as `/opt/astroai/USAGE.md`.
 | You want… | Read |
 |-----------|------|
 | This page | First session, storage, Ray, troubleshooting |
-| `astroai` command detail | [astroai USAGE](https://github.com/astroai/canfar-lab/blob/main/docs/USAGE.md) · `canfar-lab help` |
+| `canfar lab` command detail | [canfar-lab USAGE](https://github.com/astroai/canfar-lab/blob/main/docs/USAGE.md) · `canfar lab --help` |
 | Ray operators | [RAY.md](RAY.md) |
 | Platform CLI | [opencadc.github.io/canfar](https://opencadc.github.io/canfar/) |
 
 ## Scientist card
 
 1. Portal → launch **studio** (coding portal). Use **improc-studio** when the image-processing stack should be the default Python, or **specproc-studio** for spectroscopy. **openscience** and **openresearch** are the research workspaces.
-2. Inside: `astroai` · `canfar-lab help` · `less /opt/astroai/USAGE.md`
+2. Inside: `canfar lab --help` · `less /opt/astroai/USAGE.md`
 3. Work under `$SRCDIR` (same as `$WORK`; `/scratch/src` on CANFAR so container OOM does not wipe it) and `/scratch` (data/caches).
-4. Persist to `/arc/home` or `/arc/projects` before the session ends (`canfar-lab save` / `git push`).
-5. Env snapshots live in `~/.astroai/lab/saves/` on `/arc/home` — resume them in the next session with `canfar-lab resume NAME`.
+4. Persist to `/arc/home` or `/arc/projects` before the session ends (`canfar lab save` / `git push`).
+5. `canfar lab save` snapshots your code (branches and unpushed work), environments, agent chats and open tabs to `~/.canfar/lab/snapshots/` on `/arc/home`; `canfar lab resume` brings the newest back in the next session (Studio does it at start).
 
-The first interactive shell on a new image prints `/opt/astroai/whats-new.txt` once per account (stamp: `~/.astroai/lab/whats-new-seen`). Later shells stay quiet. Notebook, Studio, and VS Code show it when you open their terminal. Set `ASTROAI_WHATS_NEW=0` to skip it.
+The first interactive shell on a new image prints `/opt/astroai/whats-new.txt` once per account (stamp: `~/.canfar/lab/whats-new-seen`). Later shells stay quiet. Notebook, Studio, and VS Code show it when you open their terminal. Set `ASTROAI_WHATS_NEW=0` to skip it.
 
 ### Home base: CANFAR Studio
 
@@ -46,11 +46,11 @@ canfar create --name studio contributed images.canfar.net/astroai/studio:latest
    - **Compute** — batch jobs and Ray on the hub (`/astroai-agents/#compute`)
 3. In the hub (one screen):
    - **Start batch compute** — autoscaling ray-manager, wires OpenResearch (when on openresearch)
-   - Agent table — same columns as `canfar-lab agent list` (Agent, Bin, Cfg, Where, Ver). **Install** puts the CLI on `$SCRATCH/.local/bin`; **Setup** writes that agent's config, skills dirs, and default MCP/rules/tools on `/arc/home`. Skill packs: `npx skills add astroai/canfar-skills`
+   - Agent table — same columns as `canfar lab agent list` (Agent, Bin, Cfg, Where, Ver). **Install** puts the CLI on `$SCRATCH/.local/bin`; **Setup** writes that agent's config, skills dirs, and default MCP/rules/tools on `/arc/home`. Skill packs: `npx skills add astroai/canfar-skills`
    - Status shows CANFAR auth, manager Running/Pending, wire state, Jobs URL
    - **← Back** returns to the main UI
 4. Run experiments in OpenResearch — default compute is already CANFAR batch. Put shared I/O on `/arc` (`/scratch` is per-pod only).
-5. Power users: `canfar-lab agent …` from the Terminal link; cluster ops on ray-manager.
+5. Power users: `canfar lab agent …` from the Terminal link; cluster ops on ray-manager.
 
 ```bash
 canfar login   # once, from terminal — persists under /arc/home
@@ -72,10 +72,10 @@ canfar open <session-id>
 
 `/scratch` is fast and private to **this** session. Use `/arc/projects/…` (or home) when another session needs the same files live; move with `canfar data` (platform archive I/O).
 
-**Home quota %:** CANFAR homes use CephFS directory quotas (`ceph.quota.max_bytes`). `canfar-lab status` prefers those xattrs; `ceph.dir.rbytes` can lag a few seconds after large writes — that is Ceph MDS accounting, not a frozen UI cache. Refresh with `canfar-lab status`. Classic `quota`/`repquota` do **not** see Ceph directory quotas — use `getfattr` or `canfar-lab status`.
+**Home quota %:** CANFAR homes use CephFS directory quotas (`ceph.quota.max_bytes`). `canfar lab status` prefers those xattrs; `ceph.dir.rbytes` can lag a few seconds after large writes — that is Ceph MDS accounting, not a frozen UI cache. Refresh with `canfar lab status`. Classic `quota`/`repquota` do **not** see Ceph directory quotas — use `getfattr` or `canfar lab status`.
 
 ```bash
-canfar-lab status
+canfar lab status
 # CephFS home quota (prefer over df on /arc/home)
 getfattr -n ceph.quota.max_bytes -n ceph.dir.rbytes "$HOME"
 # Shared project: who can write + ACL + space
@@ -97,15 +97,15 @@ canfar data sync /scratch/out /arc/projects/mygroup/out
 That launches an autoscaling **ray-manager** and wires OpenResearch. Jobs with
 `--cpus` add workers.
 
-Manual path: `canfar-lab cluster start`, or launch
+Manual path: `canfar lab cluster start`, or launch
 **ray-manager** from the portal and open Connect URL.
 
 ```bash
 # AstroAI hub → Start batch compute
 # or:
 canfar create --name astroai-compute --cpu 2 --memory 8 contributed images.canfar.net/astroai/ray-manager:latest
-# or: canfar-lab cluster start
-canfar-lab run train.py --cpus 2 --memory 8GiB
+# or: canfar lab cluster start
+canfar lab run train.py --cpus 2 --memory 8GiB
 ```
 
 Dashboard: `connectURL/dashboard/`. Full detail: [RAY.md](RAY.md). Prefer manager memory **≥8 GiB**.
@@ -120,20 +120,20 @@ Dashboard: `connectURL/dashboard/`. Full detail: [RAY.md](RAY.md). Prefer manage
 
 Manual fallback: Settings → Compute → Ray, then **Start batch compute**. Cluster lifecycle stays on that button / the AstroAI hub, not a CANFAR card in upstream OpenResearch.
 
-Put env saves on `/arc` (`~/.astroai/lab/saves/` or `/arc/projects/<group>/env-saves/` via `save --to` / `resume --from`). Ray workers join with the image venv; restore a save in an interactive session if you need that stack on `$SRCDIR`.
+Snapshots go to `~/.canfar/lab/snapshots/` (or `/arc/projects/<group>/…` via `canfar lab save --to` / `resume --from`). Ray workers join with the image venv; restore a save in an interactive session if you need that stack on `$SRCDIR`.
 
 ---
 
-## Everyday `astroai`
+## Everyday `canfar lab`
 
 ```bash
-canfar-lab init mylab          # or clone owner/repo
-canfar-lab save mylab
-canfar-lab resume mylab --yes
-canfar-lab cluster start
-canfar-lab run train.py --cpus 2
-canfar-lab agent setup         # once (UI sessions auto-run in background; terminal opt-in)
-canfar-lab agent install claude
+canfar lab init mylab          # or clone owner/repo
+canfar lab save mylab
+canfar lab resume mylab --yes
+canfar lab cluster start
+canfar lab run train.py --cpus 2
+canfar lab agent setup         # once (UI sessions auto-run in background; terminal opt-in)
+canfar lab agent install claude
 canfar-lab kernel ensure       # notebook
 ```
 
@@ -341,20 +341,20 @@ export TSFITPY_ROOT=/opt/astroai/TSFitPy
 ## Diagnostics / troubleshooting
 
 ```bash
-canfar-lab status --json
+canfar lab status --json
 ```
 
 | Symptom | Action |
 |---------|--------|
 | Other session missing `/scratch` files | Expected — scratch is session-private; use `/arc/projects` or `canfar data` |
-| Lost files after session end | Persist to `/arc` next time (`canfar-lab save` / `git push` / `canfar data`) |
-| Home quota full | `canfar-lab status` / `getfattr -n ceph.quota.max_bytes -n ceph.dir.rbytes "$HOME"` — prune home; large data → project or `/scratch` |
+| Lost files after session end | Persist to `/arc` next time (`canfar lab save` / `git push` / `canfar data`) |
+| Home quota full | `canfar lab status` / `getfattr -n ceph.quota.max_bytes -n ceph.dir.rbytes "$HOME"` — prune home; large data → project or `/scratch` |
 | Session stuck **Pending** | `canfar ps` / events; contributed quota ≈3; headless Pending is often a Skaha flake ([OPERATORS](OPERATORS.md#platform-notes-headless-pending)) |
-| Session **Failed** / UI never opens | `canfar logs <id>` — grep `[astroai-boot]`; also `~/.astroai/lab/boot.log` on home |
+| Session **Failed** / UI never opens | `canfar logs <id>` — grep `[astroai-boot]`; also `~/.canfar/lab/boot.log` on home |
 
 ---
 
 ## Related
 
-- [canfar-lab](https://github.com/astroai/canfar-lab) — `astroai` CLI (`cluster` / `run` / `save` / `agent`)
+- [canfar-lab](https://github.com/astroai/canfar-lab) — `canfar lab` (`cluster` / `run` / `save` / `resume` / `agent`)
 - [OPERATORS.md](OPERATORS.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [RAY.md](RAY.md)

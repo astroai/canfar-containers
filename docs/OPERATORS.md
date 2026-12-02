@@ -199,9 +199,9 @@ make test-canfar-session IMAGE=openscience TAG=$TAG
 
 **OpenResearch notes:** Image compiles the latest commit of [alphaXiv/openresearch-cli](https://github.com/alphaXiv/openresearch-cli) (default branch; the Ray Jobs backend ships upstream since v0.1.88). Startup defaults compute to Ray when a manager Jobs URL is already known; the AstroAI hub **Start batch compute** button ensures an autoscaling ray-manager and wires OpenResearch. Since v0.2.10 orx only accepts a loopback Host and a matching Origin; `orx-canfar-proxy.py` presents both for same-origin browser traffic (including WebSockets, which Chromium sends without `Sec-Fetch-Site`) and prefixes the `/_orx/` control paths, so re-run a browser check behind the session path when the upstream CLI moves. See [USAGE.md](USAGE.md).
 
-**OpenScience notes:** Built from the latest commit of `synthetic-sciences/openscience` (default branch) with `patches/openscience/*.patch`, so the web workspace works under the session path; re-check the patch applies when a build fails on `git apply`. The science venv (`config/science-py.txt`) adds the astropy-affiliated reduction, planning, cube, extinction and sampling packages. The wrapper points OpenScience's managed kernel environment (`<data>/conda/envs/python`) at that venv, with the micromamba binary it pins, so kernels get the astronomy stack instead of a ~2 GB conda download on `/arc`; packages the agent installs go to a per-project directory under the data dir. An environment a user already downloaded is left in place (delete `~/.openscience/conda` to switch), and `MICROMAMBA_*` in the Dockerfile must follow OpenScience's pin on bumps. Startup runs `canfar-lab agent setup openscience` (astroai MCP with CADC/VO tools, CANFAR instructions, astronomy skills under the `astronomy` category, an `astronomy` specialist agent, `/find-data`, `/save-results`, `/scale-out` and `/astro-check` commands, approval gates for cluster/job tools, sandbox off because the image has no bubblewrap). Agent and command files the user edits are kept on later setups. Setting `ASTROAI_LLM_BASE_URL` and `ASTROAI_LLM_MODELS` (comma-separated, optional `ASTROAI_LLM_API_KEY`) in the environment or `~/.astroai/lab/.env` adds an OpenAI-compatible `canfar` provider. Group skills are picked up from a trusted project's `.openscience/skills/`. Startup restarts the server when model keys are saved in the hub. `~/.openscience` is leased to one live session; a second concurrent session uses `$SCRATCH/.openscience`. Session state and logs: `$SCRATCH/.openscience-$USER/`. Like every session image it carries the Ray Jobs client (`config/ray-deps.txt` pin) in `/opt/canfar` for the `job_*` tools, and bakes `RAY_IMAGE_TAG=<TAG>` so `cluster_start` launches `ray-manager`/`ray-worker` at the same tag: build release images with `BUILD_TAG=<tag>` (as for `ray-manager`); a `local` build falls back to `latest`.
+**OpenScience notes:** Built from the latest commit of `synthetic-sciences/openscience` (default branch) with `patches/openscience/*.patch`, so the web workspace works under the session path; re-check the patch applies when a build fails on `git apply`. The science venv (`config/science-py.txt`) adds the astropy-affiliated reduction, planning, cube, extinction and sampling packages. The wrapper points OpenScience's managed kernel environment (`<data>/conda/envs/python`) at that venv, with the micromamba binary it pins, so kernels get the astronomy stack instead of a ~2 GB conda download on `/arc`; packages the agent installs go to a per-project directory under the data dir. An environment a user already downloaded is left in place (delete `~/.openscience/conda` to switch), and `MICROMAMBA_*` in the Dockerfile must follow OpenScience's pin on bumps. Startup runs `canfar lab agent setup openscience` (astroai MCP with CADC/VO tools, CANFAR instructions, astronomy skills under the `astronomy` category, an `astronomy` specialist agent, `/find-data`, `/save-results`, `/scale-out` and `/astro-check` commands, approval gates for cluster/job tools, sandbox off because the image has no bubblewrap). Agent and command files the user edits are kept on later setups. Setting `ASTROAI_LLM_BASE_URL` and `ASTROAI_LLM_MODELS` (comma-separated, optional `ASTROAI_LLM_API_KEY`) in the environment or `~/.canfar/lab/.env` adds an OpenAI-compatible `canfar` provider. Group skills are picked up from a trusted project's `.openscience/skills/`. Startup restarts the server when model keys are saved in the hub. `~/.openscience` is leased to one live session; a second concurrent session uses `$SCRATCH/.openscience`. Session state and logs: `$SCRATCH/.openscience-$USER/`. Like every session image it carries the Ray Jobs client (`config/ray-deps.txt` pin) in `/opt/canfar` for the `job_*` tools, and bakes `RAY_IMAGE_TAG=<TAG>` so `cluster_start` launches `ray-manager`/`ray-worker` at the same tag: build release images with `BUILD_TAG=<tag>` (as for `ray-manager`); a `local` build falls back to `latest`.
 
-**Agent auto-setup:** UI kinds (`openresearch`, `vscode`) default `ASTROAI_LAB_AGENT_SETUP=bg` when unset. **Marimo** stays opt-in for full setup (startup still runs `agent setup marimo` only). Terminal stays opt-in. Failures never block the main UI; see `~/.astroai/lab/agent-setup.log`. Studio restores agents from its Settings tab instead.
+**Agent auto-setup:** UI kinds (`openresearch`, `vscode`) default `ASTROAI_LAB_AGENT_SETUP=bg` when unset. **Marimo** stays opt-in for full setup (startup still runs `agent setup marimo` only). Terminal stays opt-in. Failures never block the main UI; see `~/.canfar/lab/agent-setup.log`. Studio restores agents from its Settings tab instead.
 
 **Studio notes:** every build installs the newest `@deepseek-ai/dsh` (highest
 semver across npm dist-tags, `scripts/dsh-newest.sh`; `make build-studio`
@@ -213,7 +213,7 @@ first time their tab is opened. State and logs: `$SCRATCH/.dsh-$USER/`. Needs
 `canfar-lab` with `canfar lab web`; `make` installs a wheel from
 `../canfar-lab/dist` when there is one (`CANFAR_LAB_DIST`). See [STUDIO.md](STUDIO.md).
 
-**Home quota readings:** Prefer CephFS xattrs over raw `df` (`astroai` `disk_usage`). `ceph.dir.rbytes` can lag after writes — expected Ceph behavior. Base ships `getfattr`/`setfattr`, `getfacl`/`setfacl`, `dust`, `eza` (`-@` xattrs), `ncdu`, and `findmnt` for session-side probes (see USAGE Storage).
+**Home quota readings:** Prefer CephFS xattrs over raw `df` (canfar-lab `disk_usage`). `ceph.dir.rbytes` can lag after writes — expected Ceph behavior. Base ships `getfattr`/`setfattr`, `getfacl`/`setfacl`, `dust`, `eza` (`-@` xattrs), `ncdu`, and `findmnt` for session-side probes (see USAGE Storage).
 
 **Headless in-image verify** (`canfar-verify.sh`):
 
@@ -279,9 +279,9 @@ While headless is unhealthy:
 | Command / path | Use |
 |----------------|-----|
 | `canfar logs <session-id>` | Container stdout/stderr — look for `[astroai-boot]` breadcrumbs |
-| `~/.astroai/lab/boot.log` | Same trail on `/arc/home` (still readable after the pod is gone) |
-| `~/.astroai/lab/agent-setup.log` | Background `canfar-lab agent setup` detail |
-| `canfar-lab status --json` | Quotas, projects, `canfar ps` |
+| `~/.canfar/lab/boot.log` | Same trail on `/arc/home` (still readable after the pod is gone) |
+| `~/.canfar/lab/agent-setup.log` | Background `canfar lab agent setup` detail |
+| `canfar lab status --json` | Quotas, projects, `canfar ps` |
 
 Failed / crashed sessions: `canfar logs` keeps Skaha’s copy of stderr until the
 session record ages out. Prefer grepping `[astroai-boot]` for `common-init:ERR`,
@@ -290,14 +290,14 @@ session record ages out. Prefer grepping `[astroai-boot]` for `common-init:ERR`,
 
 ## Agents and quota (operator view)
 
-- Agents install on demand via `canfar-lab agent install` into `$SCRATCH/.local/bin`
+- Agents install on demand via `canfar lab agent install` into `$SCRATCH/.local/bin`
   (`CANFAR_LAB_BIN_DIR`) — prefer that over baking agent binaries into images
   or installing onto `/arc` home (NFS is too slow). Skills:
   `npx skills add astroai/canfar-skills`.
-- **Plugins vs skills:** images install the latest `canfar-lab` from PyPI (`config/canfar-lab.txt`). That package's plugins are **MCP / tools / rules only**. Skill packs (`SKILL.md`) install via `npx skills add astroai/canfar-skills` (skills.sh), not `canfar-lab agent plugins`.
+- **Plugins vs skills:** images install the latest `canfar-lab` from PyPI (`config/canfar-lab.txt`). That package's plugins are **MCP / tools / rules only**. Skill packs (`SKILL.md`) install via `npx skills add astroai/canfar-skills` (skills.sh), not `canfar lab agent plugins`.
 - **Release order:** publish `canfar-lab` to PyPI first, then rebuild/push images (builds resolve the latest release; the PyPI JSON `ADD` busts the layer cache).
-- Quota warnings fire at session start and via `canfar-lab status` (≈80 / 90 / 95%).
-- User data lifecycle (`canfar-lab save`, `canfar data`) is documented for users in [USAGE.md](USAGE.md).
+- Quota warnings fire at session start and via `canfar lab status` (≈80 / 90 / 95%).
+- User data lifecycle (`canfar lab save`, `canfar data`) is documented for users in [USAGE.md](USAGE.md).
 
 ## User-facing docs
 

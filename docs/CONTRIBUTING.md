@@ -55,7 +55,7 @@ git checkout -b my-change
 | Jupyter / Ray starters | **Edit in** lab `data/notebooks/`, then `make sync-notebook-starters` | `notebook` |
 | CADC client list | `config/cadc-tools.txt` | `base`+ |
 | First-shell what's new | `config/whats-new.txt` (bump the `# id:` line) | `base`+ |
-| **`astroai` CLI** | `config/canfar-lab.txt` (unpinned; latest PyPI at image build) | `base`+ |
+| **`canfar lab` CLI** (`canfar-lab`) | `config/canfar-lab.txt` (unpinned; latest PyPI at image build) | `base`+ |
 | Ray | `config/ray-deps.txt` (exact `ray[default]==` pin for manager+worker ABI), `dockerfiles/ray-*`, `ray/`, `scripts/*ray*` | `make build-ray` |
 | Bake graph, tags | `docker-bake.hcl`, `Makefile` | Depends |
 
@@ -78,7 +78,7 @@ After profile or base changes:
 ./scripts/test-local.sh terminal 5000
 # inside container:
 source /etc/profile.d/astroai.sh
-canfar-lab status
+canfar lab status
 uv run python -c "print('ok')"
 ```
 
@@ -137,8 +137,8 @@ make sync-marimo-starter
 ```
 
 Startup (`scripts/startup-marimo.sh`) seeds that file once into
-`WORK/notebooks`, sources `~/.astroai/lab/.env` / `agent-env.sh`, runs
-`canfar-lab agent setup marimo` (OpenRouter into shared `.env` + `~/.marimo.toml`,
+`WORK/notebooks`, sources `~/.canfar/lab/.env` / `agent-env.sh`, runs
+`canfar lab agent setup marimo` (OpenRouter into shared `.env` + `~/.marimo.toml`,
 does not overwrite user settings), and opens `starter.py`. Keep
 `canfar_marimo.VOSpaceUI` until vos fsspec lands. Project env activation for
 cloned repos is `canfar_marimo.use_project` / `project_env_controls` in the
