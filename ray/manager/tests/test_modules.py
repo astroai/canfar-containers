@@ -246,86 +246,8 @@ class TestAuthStatus:
                 assert "connection refused" in result.message
 
 
-class TestCanfarOpsCreateHeadless:
-    def test_success_single_replica(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
-            with patch("canfar_workload.canfar_ops._registry_env", return_value={"REG": "val"}):
-                with patch.object(ops, "_fresh_session") as mock_new:
-                    mock_sess = MagicMock()
-                    mock_sess.config.registry = MagicMock(username="u", secret="s")
-                    mock_sess.create.return_value = ["sid-1"]
-                    mock_new.return_value = mock_sess
+# canfar_ops.create_headless is tested in canfar-lab (tests/workload/test_canfar_ops.py).
 
-                    results = ops.create_headless(
-                        name="ray-w-test",
-                        image="images.canfar.net/astroai/ray-worker:local",
-                        cores=2,
-                        ram=8,
-                        gpu=1,
-                        replicas=1,
-                    )
-                    assert len(results) == 1
-                    assert results[0].session_id == "sid-1"
-                    assert results[0].name == "ray-w-test"
-
-    def test_multiple_replicas(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
-            with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
-                with patch.object(ops, "_fresh_session") as mock_new:
-                    mock_sess = MagicMock()
-                    mock_sess.create.return_value = ["sid-1", "sid-2", "sid-3"]
-                    mock_new.return_value = mock_sess
-
-                    results = ops.create_headless(
-                        name="ray-w-test",
-                        image="images.canfar.net/astroai/ray-worker:local",
-                        replicas=3,
-                    )
-                    assert len(results) == 3
-                    assert results[0].name == "ray-w-test-1"
-                    assert results[1].name == "ray-w-test-2"
-                    assert results[2].name == "ray-w-test-3"
-
-    def test_no_registry_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_credential", return_value=None):
-            with pytest.raises(RuntimeError, match="Harbor registry credentials"):
-                ops.create_headless(
-                    name="x",
-                    image="img",
-                )
-
-    def test_create_returns_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
-            with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
-                with patch.object(ops, "_fresh_session") as mock_new:
-                    mock_sess = MagicMock()
-                    mock_sess.create.return_value = []
-                    mock_new.return_value = mock_sess
-                    with patch.object(ops, "_resolve_ids_by_name", return_value=[]):
-                        with pytest.raises(RuntimeError, match="no session ID"):
-                            ops.create_headless(name="x", image="img")
-
-    def test_create_empty_recovers_via_name_probe(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
-            with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
-                with patch.object(ops, "_fresh_session") as mock_new:
-                    mock_sess = MagicMock()
-                    mock_sess.create.return_value = []
-                    mock_new.return_value = mock_sess
-                    with patch.object(
-                        ops, "_resolve_ids_by_name", return_value=["recovered-sid"]
-                    ) as probe:
-                        results = ops.create_headless(name="ray-w-test", image="img")
-                    assert len(results) == 1
-                    assert results[0].session_id == "recovered-sid"
-                    probe.assert_called_once_with(name="ray-w-test", replicas=1)
 
 class TestCanfarOpsWaitForStatus:
     def test_reaches_target(self, monkeypatch: pytest.MonkeyPatch) -> None:
