@@ -22,18 +22,26 @@ from canfar_workload.cluster import (
     validate_cluster_create,
 )
 from canfar_workload.preflight import run_preflight
-from canfar_workload.ray_cluster import count_live_nodes, list_ray_nodes, ray_address, ray_running
+from canfar_workload.ray_cluster import count_live_nodes, list_ray_nodes, ray_address
 from canfar_workload.reconcile import reconcile_cluster
 from canfar_workload.settings import ManagerSettings, manager_pod_ip
 from canfar_workload.state_store import ClusterState, StateStore
 from canfar_workload.worker_logs import archive_session_logs, read_worker_logs
 from canfar_workload.workers import destroy_all_workers, destroy_worker, launch_worker
 from fastapi import FastAPI, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from pydantic import BaseModel, Field
 
+import auth
+import autoscaler_view
 from background_tasks import active_operation, start_background
-from dashboard_proxy import dashboard_ready
+from dashboard_proxy import dashboard_ready, dashboard_upstream
 from dashboard_proxy import router as dashboard_router
 from ui import (
     PAGE_STYLE,
@@ -118,11 +126,26 @@ def _drain_head_output(stream: Any) -> None:
         sys.stdout.flush()
 
 
+def head_ready(timeout: float = 2.0) -> bool:
+    """Ray head up: the dashboard's GCS health check answers 200 (F8).
+
+    ``/api/gcs_healthz`` needs no token, so readiness works the same with and
+    without ``RAY_AUTH_MODE=token`` (``ray status`` would need the token).
+    """
+    import httpx
+
+    try:
+        resp = httpx.get(f"{dashboard_upstream()}/api/gcs_healthz", timeout=timeout)
+    except (httpx.HTTPError, OSError):
+        return False
+    return resp.status_code == 200
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
     global _ray_head_proc
     _store.ensure_dir()
-    if not ray_running():
+    if not head_ready():
         _ray_head_proc = subprocess.Popen(
             ["/opt/astroai/bin/ray-head-start.sh"],
             stdout=subprocess.PIPE,
@@ -136,11 +159,83 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
             name="ray-head-log-drain",
         ).start()
     gc_terminal_cluster_workers(settings=_settings, canfar=_canfar, store=_store)
+    autoscaler_view.start_gc_loop(_canfar, _settings.cluster_id)
     yield
 
 
 app = FastAPI(title="CANFAR Ray Manager", lifespan=lifespan)
 app.include_router(dashboard_router)
+
+
+@app.middleware("http")
+async def require_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Every route but health checks and the login form needs the Ray token."""
+    if not auth.needs_auth(request.url.path) or auth.is_authenticated(
+        request.headers, request.cookies
+    ):
+        return await call_next(request)
+    wants_html = "text/html" in request.headers.get("accept", "")
+    if request.method == "GET" and wants_html:
+        if request.url.path in {"/", ""}:
+            return HTMLResponse(_login_page(), status_code=401)
+        return RedirectResponse(public_path("/login"), status_code=303)
+    return JSONResponse(
+        {
+            "detail": "authentication required: send the cluster's Ray token as "
+            "'Authorization: Bearer <token>' or 'X-Ray-Authorization: Bearer <token>' "
+            "(~/.ray/auth_token)"
+        },
+        status_code=401,
+    )
+
+
+def _login_page(error: str = "") -> str:
+    err = f'<p class="flash flash-error">{error}</p>' if error else ""
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_tab_title()}</title><style>{PAGE_STYLE}</style></head>
+<body><div class="wrap"><div class="panel">
+<h1>CANFAR Ray Manager</h1>
+<p>This cluster uses Ray token authentication. Paste the token from
+<code>~/.ray/auth_token</code> (run <code>cat ~/.ray/auth_token</code> in a CANFAR
+terminal).</p>
+{err}
+<form method="post" action="{public_path("/login")}">
+<label>Ray token <input name="token" type="password" autocomplete="current-password" required></label>
+<button class="btn btn-primary" type="submit">Sign in</button>
+</form></div></div></body></html>"""
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form() -> str:
+    return _login_page()
+
+
+@app.post("/login")
+def login(request: Request, token: str = Form(...)) -> Response:
+    secret = token.strip()
+    if not auth.check_credentials(secret):
+        return HTMLResponse(_login_page("That is not this cluster's token."), status_code=401)
+    resp = RedirectResponse(public_path("/"), status_code=303)
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie(
+        auth.SESSION_COOKIE,
+        auth.session_cookie_value(secret),
+        httponly=True,
+        samesite="strict",
+        secure=secure,
+        path=public_path("/"),
+        max_age=12 * 3600,
+    )
+    return resp
+
+
+@app.post("/logout")
+def logout() -> Response:
+    resp = RedirectResponse(public_path("/login"), status_code=303)
+    resp.delete_cookie(auth.SESSION_COOKIE, path=public_path("/"))
+    return resp
 
 
 @app.get("/healthz")
@@ -153,7 +248,7 @@ def readyz() -> JSONResponse:
     scratch = Path(os.environ.get("SCRATCH", "/scratch"))
     if not scratch.is_dir() or not os.access(scratch, os.W_OK):
         return JSONResponse({"ready": False, "reason": "scratch unavailable"}, status_code=503)
-    if not ray_running():
+    if not head_ready():
         return JSONResponse({"ready": False, "reason": "ray head unavailable"}, status_code=503)
     return JSONResponse({"ready": True, "ray_address": ray_address()})
 
@@ -550,6 +645,7 @@ def index(request: Request) -> str:
     <div class="cta-row">
       {dash_cta}
       <a class="btn" href="{p_status}" target="_blank">JSON status</a>
+      <form method="post" action="{public_path("/logout")}" style="display:inline"><button class="btn" type="submit">Sign out</button></form>
     </div>
   </div>
   {flash_html(flash, flash_msg)}
@@ -575,6 +671,12 @@ def index(request: Request) -> str:
       <div class="value" id="dash-status">{dash_status}</div>
       <div class="sub">proxied at {p_dash}</div>
     </div>
+  </div>
+  <div class="panel" id="autoscaler-panel">
+    <h2>Autoscaler pools</h2>
+    {autoscaler_view.pools_html(autoscaler_view.read_status(_settings.cluster_id))}
+    <p class="muted">Ray launches and removes <code>ray-as-*</code> worker sessions per pool.
+    Pin work to a pool with <code>resources={{"pool_&lt;name&gt;": 1}}</code>.</p>
   </div>
   <div class="panel">
     <h2>Setup checklist</h2>
@@ -817,7 +919,7 @@ def _cluster_payload(state: Any, nodes: list[dict[str, Any]] | None = None) -> d
         "ray_version": _settings.ray_version,
         "cluster_id": _settings.cluster_id,
         "heartbeat_path": str(_heartbeat_path()),
-        "ray_running": ray_running(),
+        "ray_running": head_ready(),
         "ray_nodes_alive": count_live_nodes(nodes=nodes),
         "dashboard_ready": dashboard_ready(),
         "dashboard_path": public_path("/dashboard/"),
@@ -831,6 +933,14 @@ def _cluster_payload(state: Any, nodes: list[dict[str, Any]] | None = None) -> d
         "setup_ready": setup_ready(authenticated=auth.authenticated, preflight=preflight),
         "joined_workers": len(_store.joined_workers(state)) if state else 0,
         "operation": op.as_dict() if op else None,
+        "auth_mode": "off" if auth.auth_disabled() else "token",
+    }
+    autoscaler = autoscaler_view.read_status(_settings.cluster_id)
+    payload["autoscaler"] = {
+        **autoscaler_view.summary(autoscaler),
+        "pools": (autoscaler or {}).get("pools") or {},
+        "events": ((autoscaler or {}).get("events") or [])[-20:],
+        "errors": ((autoscaler or {}).get("errors") or [])[-20:],
     }
     if state and state.phase not in {"Creating", "Idle"}:
         joined = payload["joined_workers"]

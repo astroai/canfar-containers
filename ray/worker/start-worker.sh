@@ -74,6 +74,75 @@ ray_args=(
     --block
 )
 
+# Memory (F7): advertise what the pool asked for, capped by the pod's cgroup
+# limit, so a flexible pod does not claim the whole node's RAM.
+cgroup_limit=""
+for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+    if [[ -r "${f}" ]]; then
+        v="$(cat "${f}")"
+        if [[ "${v}" =~ ^[0-9]+$ ]] && (( v < 1<<60 )); then cgroup_limit="${v}"; fi
+        break
+    fi
+done
+mem_bytes="${RAY_WORKER_MEMORY_BYTES:-}"
+store_bytes="${RAY_WORKER_OBJECT_STORE_BYTES:-}"
+if [[ -n "${cgroup_limit}" ]]; then
+    cap_heap=$(( cgroup_limit * 65 / 100 ))
+    cap_store=$(( cgroup_limit * 20 / 100 ))
+    if [[ -z "${mem_bytes}" ]] || (( mem_bytes > cap_heap )); then mem_bytes="${cap_heap}"; fi
+    if [[ -z "${store_bytes}" ]] || (( store_bytes > cap_store )); then store_bytes="${cap_store}"; fi
+fi
+[[ -n "${mem_bytes}" ]] && ray_args+=(--memory="${mem_bytes}")
+[[ -n "${store_bytes}" ]] && ray_args+=(--object-store-memory="${store_bytes}")
+echo "Worker memory: heap=${mem_bytes:-auto} object_store=${store_bytes:-auto} cgroup=${cgroup_limit:-none}"
+
+# Pool resources and labels arrive as "k:v,k:v" (Skaha args cannot carry JSON).
+kv_to_json() {
+    "${PYTHON_BIN}" - "$1" "$2" <<'PY'
+import json, sys
+raw, kind = sys.argv[1], sys.argv[2]
+out = {}
+for item in filter(None, raw.split(",")):
+    k, _, v = item.partition(":")
+    out[k] = float(v) if kind == "num" else v
+print(json.dumps(out))
+PY
+}
+if [[ -n "${RAY_WORKER_RESOURCES:-}" ]]; then
+    ray_args+=(--resources="$(kv_to_json "${RAY_WORKER_RESOURCES}" num)")
+fi
+if [[ -n "${RAY_WORKER_LABELS:-}" ]]; then
+    ray_args+=(--labels="$(kv_to_json "${RAY_WORKER_LABELS}" str)")
+fi
+
+# Autoscaler v2 matches Ray nodes to Skaha sessions by this id.
+if [[ -n "${skaha_sessionid:-}" ]]; then
+    export RAY_CLOUD_INSTANCE_ID="${skaha_sessionid}"
+fi
+[[ -n "${RAY_NODE_TYPE_NAME:-}" ]] && export RAY_NODE_TYPE_NAME
+# How long a worker survives a head/GCS outage before exiting (Ray default 60 s).
+if [[ -n "${RAY_GCS_RECONNECT_TIMEOUT_S:-}" ]]; then
+    export RAY_gcs_rpc_server_reconnect_timeout_s="${RAY_GCS_RECONNECT_TIMEOUT_S}"
+fi
+# Token auth: RAY_AUTH_MODE=token and RAY_AUTH_TOKEN_PATH come from the
+# provider (a path on /arc, never the token value).
+if [[ "${RAY_AUTH_MODE:-}" == "token" ]]; then
+    tok="${RAY_AUTH_TOKEN_PATH:-${HOME}/.ray/auth_token}"
+    [[ -r "${tok}" ]] || die "RAY_AUTH_MODE=token but token file ${tok} is not readable"
+    export RAY_AUTH_TOKEN_PATH="${tok}"
+fi
+
+# Tell the provider this pod's IP (Skaha does not report pod IPs).
+if [[ -n "${RAY_NODE_REGISTRY_DIR:-}" && -n "${skaha_sessionid:-}" ]]; then
+    if mkdir -p "${RAY_NODE_REGISTRY_DIR}" 2>/dev/null; then
+        printf '{"session_id": "%s", "ip": "%s", "pool": "%s", "started": %s}\n' \
+            "${skaha_sessionid}" "${worker_ip}" "${RAY_NODE_TYPE_NAME:-}" "$(date +%s)" \
+            > "${RAY_NODE_REGISTRY_DIR}/${skaha_sessionid}.json.tmp" \
+            && mv "${RAY_NODE_REGISTRY_DIR}/${skaha_sessionid}.json.tmp" \
+                "${RAY_NODE_REGISTRY_DIR}/${skaha_sessionid}.json"
+    fi
+fi
+
 if [[ "${RAY_WORKER_GPUS}" != "0" ]]; then
     if ! command -v nvidia-smi >/dev/null 2>&1; then
         die "RAY_WORKER_GPUS=${RAY_WORKER_GPUS} but nvidia-smi not found — launch workers with CANFAR gpu=${RAY_WORKER_GPUS}"

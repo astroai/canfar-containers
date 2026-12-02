@@ -21,22 +21,43 @@ if [[ -f /etc/profile.d/astroai.sh ]]; then
     source /etc/profile.d/astroai.sh
 fi
 
-# Per-session manager overrides (e.g. RAY_AUTOSCALING_ENABLED=1) live on the
-# user home because Skaha does not pass -e env to contributed sessions. The
-# `canfar-lab autoscaler` can then be enabled for a single manager session
-# by writing ~/.config/canfar/lab/ray-manager.env from a terminal (or by the
-# test harness bootstrap) before launching the manager.
-if [[ -f "${HOME}/.config/canfar/lab/ray-manager.env" ]]; then
+lab_cli="${ASTROAI_BIN:-/opt/astroai/venv/ray/bin/canfar-lab}"
+[[ -x "${lab_cli}" ]] || lab_cli="$(command -v canfar-lab || true)"
+
+# F10: the manager and its autoscaler read a private copy of the user's
+# ~/.canfar/config.yaml (refreshed when the shared one changes) and never
+# write the shared file, so the user's other sessions are not affected.
+# The copy lives on this pod's /scratch, not on /arc.
+export CANFAR_LAB_PRIVATE_CONFIG_DIR="${CANFAR_LAB_PRIVATE_CONFIG_DIR:-${SCRATCH:-/scratch}/.canfar-lab-manager/.canfar}"
+mkdir -p "${CANFAR_LAB_PRIVATE_CONFIG_DIR}"
+chmod 700 "${CANFAR_LAB_PRIVATE_CONFIG_DIR}"
+if [[ -f "${HOME}/.canfar/config.yaml" ]]; then
+    install -m 600 "${HOME}/.canfar/config.yaml" "${CANFAR_LAB_PRIVATE_CONFIG_DIR}/config.yaml"
+fi
+
+# Cluster settings come from the per-user cluster config on /arc
+# (~/.canfar/lab/ray/clusters/<name>/cluster.json, written by
+# `canfar lab cluster start`). Skaha does not pass -e env to contributed
+# sessions, so the manager reads the file. An old
+# ~/.config/canfar/lab/ray-manager.env is converted once.
+legacy_env="${HOME}/.config/canfar/lab/ray-manager.env"
+if [[ -n "${lab_cli}" ]] && env_lines="$("${lab_cli}" autoscaler manager-env --legacy-env "${legacy_env}" 2>/dev/null)"; then
+    while IFS= read -r line; do
+        [[ "${line}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && export "${line?}"
+    done <<< "${env_lines}"
+    astroai_boot_log "ray-manager:cluster-config autoscaling=${RAY_AUTOSCALING_ENABLED:-0} v2=${RAY_enable_autoscaler_v2:-0}"
+elif [[ -f "${legacy_env}" ]]; then
     set -a
-    # shellcheck disable=SC1091
-    source "${HOME}/.config/canfar/lab/ray-manager.env"
+    # shellcheck disable=SC1090
+    source "${legacy_env}"
     set +a
 fi
 
+export RAY_MANAGER_MODE="${RAY_MANAGER_MODE:-contributed}"
 export RAY_CLUSTER_ID="${RAY_CLUSTER_ID:-}"
 if [[ -z "${RAY_CLUSTER_ID}" ]]; then
-    # Bind state to this manager session so /arc/home does not reuse another
-    # pod's clusters/default leftovers across contributed manager launches.
+    # No cluster config: bind state to this manager session so /arc/home does
+    # not reuse another pod's leftovers.
     _sid="${skaha_sessionid:-${SKAHA_SESSIONID:-}}"
     if [[ -n "${_sid}" ]]; then
         export RAY_CLUSTER_ID="mgr-${_sid}"
@@ -44,8 +65,15 @@ if [[ -z "${RAY_CLUSTER_ID}" ]]; then
         export RAY_CLUSTER_ID="default"
     fi
 fi
+export RAY_DASHBOARD_PORT="${RAY_DASHBOARD_PORT:-8265}"
+if [[ "${RAY_MANAGER_MODE}" == "headless" ]]; then
+    # Headless: no Skaha proxy in front; other sessions of the user reach the
+    # head pod directly (token auth guards the dashboard and Jobs API).
+    export RAY_DASHBOARD_HOST="${RAY_DASHBOARD_HOST:-0.0.0.0}"
+fi
 # Jobs / Dashboard API is local to this pod — RayExecutor() reads this.
-export CANFAR_RAY_JOBS_ADDRESS="${CANFAR_RAY_JOBS_ADDRESS:-http://127.0.0.1:8265}"
+export CANFAR_RAY_JOBS_ADDRESS="${CANFAR_RAY_JOBS_ADDRESS:-http://127.0.0.1:${RAY_DASHBOARD_PORT}}"
+export RAY_DASHBOARD_LOCAL_URL="${RAY_DASHBOARD_LOCAL_URL:-http://127.0.0.1:${RAY_DASHBOARD_PORT}}"
 # shellcheck disable=SC1091
 source /opt/astroai/lib/ray-version.sh
 RAY_VERSION_EXPECTED="$(ray_version_expected)"
@@ -54,38 +82,27 @@ export RAY_HEAD_PORT="${RAY_HEAD_PORT:-6379}"
 export RAY_IMAGE_TAG="${RAY_IMAGE_TAG:-${BUILD_TAG:-${TAG:-local}}}"
 export RAY_NODE_IP_ADDRESS="${RAY_NODE_IP_ADDRESS:-$(hostname -i | awk '{print $1}')}"
 
-# Workers/preflight are launched via the canfar client using
-# /arc/home/<user>/.canfar. If that config still has active.server=canfar
-# (production) while this manager pod was started on staging, workers land on
-# the wrong cluster and cannot reach the head. Honor an explicit pin from
-# session env.
-_srv="${CANFAR_ACTIVE_SERVER:-${ACTIVE_SERVER:-}}"
-if [[ -n "${_srv}" ]]; then
-    CANFAR_BIN="$(command -v canfar || true)"
-    if [[ -z "${CANFAR_BIN}" && -x /opt/canfar/bin/canfar ]]; then
-        CANFAR_BIN=/opt/canfar/bin/canfar
-    fi
-    if [[ -n "${CANFAR_BIN}" ]]; then
-        if ! "${CANFAR_BIN}" config set active.server "${_srv}" >/dev/null 2>&1; then
-            case "${_srv}" in
-                staging) _url="${ACTIVE_SERVER_URL:-https://staging.canfar.net/skaha}" ;;
-                canfar)  _url="${ACTIVE_SERVER_URL:-https://ws-uv.canfar.net/skaha}" ;;
-                *)       _url="${ACTIVE_SERVER_URL:-}" ;;
-            esac
-            if [[ -n "${_url}" ]]; then
-                "${CANFAR_BIN}" config set "servers.${_srv}.url" "${_url}" >/dev/null 2>&1 || true
-                "${CANFAR_BIN}" config set "servers.${_srv}.name" "${_srv}" >/dev/null 2>&1 || true
-                "${CANFAR_BIN}" config set "servers.${_srv}.version" "v1" >/dev/null 2>&1 || true
-                "${CANFAR_BIN}" config set "servers.${_srv}.idp" "cadc" >/dev/null 2>&1 || true
-                "${CANFAR_BIN}" config set active.server "${_srv}" >/dev/null 2>&1 || true
-            fi
+# Token auth (P0): every Ray process of this cluster (head, workers, drivers,
+# Jobs/dashboard clients) presents the token in ~/.ray/auth_token. It is
+# generated once per user at 0600 in a 0700 directory and never put in
+# session env or args; workers get only its path.
+export RAY_AUTH_MODE="${RAY_AUTH_MODE:-token}"
+if [[ "${RAY_AUTH_MODE}" == "token" ]]; then
+    export RAY_AUTH_TOKEN_PATH="${RAY_AUTH_TOKEN_PATH:-${HOME}/.ray/auth_token}"
+    mkdir -p "$(dirname "${RAY_AUTH_TOKEN_PATH}")"
+    chmod 700 "$(dirname "${RAY_AUTH_TOKEN_PATH}")"
+    if [[ ! -s "${RAY_AUTH_TOKEN_PATH}" ]]; then
+        RAY_BIN="${RAY_BIN:-/opt/astroai/venv/ray/bin/ray}"
+        ( umask 077; "${RAY_BIN}" get-auth-token --generate >/dev/null 2>&1 ) || true
+        if [[ ! -s "${RAY_AUTH_TOKEN_PATH}" && -s "${HOME}/.ray/auth_token" ]]; then
+            install -m 600 "${HOME}/.ray/auth_token" "${RAY_AUTH_TOKEN_PATH}"
         fi
-        if "${CANFAR_BIN}" auth show 2>/dev/null | grep -q "${_srv}"; then
-            echo "CANFAR active.server pinned to ${_srv}"
-        else
-            echo "Warning: could not pin canfar active.server=${_srv}" >&2
+        if [[ ! -s "${RAY_AUTH_TOKEN_PATH}" ]]; then
+            ( umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "${RAY_AUTH_TOKEN_PATH}" )
         fi
     fi
+    chmod 600 "${RAY_AUTH_TOKEN_PATH}"
+    astroai_boot_log "ray-manager:auth=token"
 fi
 
 state_dir="${HOME}/.canfar/lab/ray/clusters/${RAY_CLUSTER_ID}"
@@ -94,6 +111,12 @@ export RAY_MANAGER_HEARTBEAT_PATH="${state_dir}/manager-heartbeat"
 touch "${RAY_MANAGER_HEARTBEAT_PATH}"
 
 (while true; do touch "${RAY_MANAGER_HEARTBEAT_PATH}"; sleep 5; done) &
+
+# Where clients find this head (headless managers have no connect URL).
+head_tmp="${state_dir}/head.json.tmp"
+printf '{"session_id": "%s", "ip": "%s", "port": %s, "dashboard_port": %s, "manager_port": 5000, "mode": "%s", "started": %s}\n' \
+    "${skaha_sessionid:-}" "${RAY_NODE_IP_ADDRESS}" "${RAY_HEAD_PORT}" "${RAY_DASHBOARD_PORT}" \
+    "${RAY_MANAGER_MODE}" "$(date +%s)" > "${head_tmp}" && mv "${head_tmp}" "${state_dir}/head.json"
 
 astroai_boot_log "ray-manager:cluster=${RAY_CLUSTER_ID} jobs=${CANFAR_RAY_JOBS_ADDRESS}"
 echo "CANFAR Ray Manager starting (cluster ${RAY_CLUSTER_ID})"

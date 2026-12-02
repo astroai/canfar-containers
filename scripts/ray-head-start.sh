@@ -28,7 +28,13 @@ export RAY_spill_dir="${spill_root}"
 # and hand it to `ray start --head` so Ray's own autoscaler launches/destroys
 # ray-worker sessions on demand (see `canfar-lab autoscaler`).
 autoscaling_args=()
-if [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" ]]; then
+if [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" && -n "${RAY_AUTOSCALING_CONFIG:-}" && -s "${RAY_AUTOSCALING_CONFIG}" ]]; then
+    # Per-user cluster config: the YAML was written by
+    # `canfar-lab autoscaler manager-env` from ~/.canfar/lab/ray/clusters/<name>/.
+    # Ray re-reads it on every autoscaler update, so pool edits apply live.
+    autoscaling_args=(--autoscaling-config="${RAY_AUTOSCALING_CONFIG}")
+    echo "Ray autoscaler enabled: ${RAY_AUTOSCALING_CONFIG} (max ${RAY_AUTOSCALING_MAX_WORKERS:-?} workers, v2=${RAY_enable_autoscaler_v2:-0})"
+elif [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" ]]; then
     autoscaling_cfg="${RAY_AUTOSCALING_CONFIG:-${spill_root}/autoscaling.yaml}"
     lab_cli="${ASTROAI_BIN:-/opt/astroai/venv/ray/bin/canfar-lab}"
     if [[ ! -x "${lab_cli}" ]]; then
@@ -57,6 +63,14 @@ if [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" ]]; then
     fi
 fi
 
+# Token auth unless explicitly disabled (startup-ray-manager.sh prepares the
+# token file); the GCS, raylets, dashboard and Jobs API all require it.
+export RAY_AUTH_MODE="${RAY_AUTH_MODE:-token}"
+if [[ "${RAY_AUTH_MODE}" == "token" ]]; then
+    export RAY_AUTH_TOKEN_PATH="${RAY_AUTH_TOKEN_PATH:-${HOME}/.ray/auth_token}"
+    [[ -s "${RAY_AUTH_TOKEN_PATH}" ]] || { echo "ERROR: RAY_AUTH_MODE=token but ${RAY_AUTH_TOKEN_PATH} is missing" >&2; exit 1; }
+fi
+
 echo "Starting Ray head on ${RAY_NODE_IP_ADDRESS}:${RAY_HEAD_PORT} (cluster ${cluster_id})"
 
 "${RAY_BIN}" start --head \
@@ -67,7 +81,7 @@ echo "Starting Ray head on ${RAY_NODE_IP_ADDRESS}:${RAY_HEAD_PORT} (cluster ${cl
     --object-manager-port="${RAY_OBJECT_MANAGER_PORT}" \
     --runtime-env-agent-port="${RAY_RUNTIME_ENV_AGENT_PORT}" \
     --dashboard-agent-grpc-port="${RAY_DASHBOARD_AGENT_GRPC_PORT}" \
-    --dashboard-host=127.0.0.1 \
+    --dashboard-host="${RAY_DASHBOARD_HOST:-127.0.0.1}" \
     --dashboard-port="${RAY_DASHBOARD_PORT}" \
     --min-worker-port="${RAY_MIN_WORKER_PORT}" \
     --max-worker-port="${RAY_MAX_WORKER_PORT}" \
@@ -76,4 +90,4 @@ echo "Starting Ray head on ${RAY_NODE_IP_ADDRESS}:${RAY_HEAD_PORT} (cluster ${cl
     --disable-usage-stats
 
 echo "Ray head ready: ${RAY_NODE_IP_ADDRESS}:${RAY_HEAD_PORT}"
-echo "Ray Dashboard (local only): http://127.0.0.1:${RAY_DASHBOARD_PORT}/ — proxied at /dashboard/"
+echo "Ray Dashboard on ${RAY_DASHBOARD_HOST:-127.0.0.1}:${RAY_DASHBOARD_PORT} (token auth: ${RAY_AUTH_MODE}) — proxied at /dashboard/"
