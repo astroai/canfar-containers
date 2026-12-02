@@ -61,6 +61,7 @@ ABS_PREFIXES = (
     "/_orx/",
     "/assets/",
     "/favicon",
+    "/update-overlay.js",
     "/astroai-agents",
     "/astroai-terminal",
 )
@@ -108,10 +109,10 @@ def rewrite_body(data: bytes, content_type: str) -> bytes:
         if PREFIX:
             # Bust CDN/browser immutable cache of hashed assets (same content-hash
             # filename across sessions; upstream sends max-age=31536000, immutable).
-            text = text.replace(".js\"", f'.js?astroai_bp=1"')
-            text = text.replace(".js'", f".js?astroai_bp=1'")
-            text = text.replace(".css\"", f'.css?astroai_bp=1"')
-            text = text.replace(".css'", f".css?astroai_bp=1'")
+            text = text.replace(".js\"", '.js?astroai_bp=1"')
+            text = text.replace(".js'", ".js?astroai_bp=1'")
+            text = text.replace(".css\"", '.css?astroai_bp=1"')
+            text = text.replace(".css'", ".css?astroai_bp=1'")
         if "data-astroai-dock" not in text and "astroai-agents-chip" not in text:
             dock = lab_dock_html(PREFIX, OPENRESEARCH_TOOLS, place="top")
             lower = text.lower()

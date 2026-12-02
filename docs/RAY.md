@@ -138,13 +138,26 @@ the hood). Preferred path:
 # Then in OpenResearch: run experiments (no --backend needed)
 ```
 
-Manual (override discovery):
+A cluster started later from the session (`canfar lab cluster start`, or an
+agent's `cluster_start` MCP tool) is picked up too: startup keeps
+`orx-wire-compute.py --watch` running, which copies the persisted manager
+connect URL into OpenResearch's `~/.config/openresearch/ray.json`.
+
+Manual (override discovery). orx reads `ray.json`, then
+`ASTROAI_RAY_JOBS_ADDRESS`, then `RAY_DASHBOARD_URL` (not
+`CANFAR_RAY_JOBS_ADDRESS`):
 
 ```bash
-export CANFAR_RAY_JOBS_ADDRESS=http://127.0.0.1:8265   # on the manager
-# or connectURL/dashboard from another session
+export ASTROAI_RAY_JOBS_ADDRESS=http://127.0.0.1:8265   # on the manager
+# or <connectURL>dashboard from another session
 orx exp run <expId> --backend ray
 ```
+
+Every session image (base and everything built on it) ships the Ray Jobs client (same pin as the
+cluster) in `/opt/canfar`, so the agent's `job_*` MCP tools and `canfar lab
+run|jobs` work from any session. Clusters they start use
+`ray-manager`/`ray-worker` at the session image's tag (`RAY_IMAGE_TAG`, baked
+at build; a `local` build falls back to `latest`).
 
 CANFAR session create/join stays in the AstroAI hub (`/astroai-agents/`) or
 ray-manager — not in upstream OpenResearch’s Compute list.

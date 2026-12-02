@@ -91,6 +91,7 @@ target "base" {
   tags = ["${REGISTRY}/${OWNER}/base:${TAG}"]
   args = {
     PYTHON_VERSION = "${PYTHON_VERSION}"
+    TAG            = "${TAG}"
   }
 }
 

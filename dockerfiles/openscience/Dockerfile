@@ -11,8 +11,9 @@ ARG TAG=local
 ARG BUN_VERSION=1.3.14
 # Must match MICROMAMBA_VERSION and the linux-64 digests pinned in OpenScience's
 # science/kernel/environment-manager.ts, or it downloads its own copy.
+# Fetched from the mamba-org/micromamba-releases GitHub release (<version>-0);
+# micro.mamba.pm returns HTTP 500s. The binary digest is the one OpenScience pins.
 ARG MICROMAMBA_VERSION=2.9.0
-ARG MICROMAMBA_ARCHIVE_SHA256=8761c382127e6363bd9e0a2451aa3ef90d071a79133f736e2f759a3bf13040dd
 ARG MICROMAMBA_BINARY_SHA256=366cd9cd8be14df1ab8ed50352a82111082a36686b2d389fdb79a92c3fafb3e3
 
 FROM oven/bun:${BUN_VERSION} AS openscience
@@ -36,7 +37,6 @@ RUN OPENSCIENCE_CHANNEL=latest OPENSCIENCE_WEB_BASE=./ \
 FROM ${REGISTRY}/${OWNER}/${BASE_NAME}:${TAG}
 
 ARG MICROMAMBA_VERSION
-ARG MICROMAMBA_ARCHIVE_SHA256
 ARG MICROMAMBA_BINARY_SHA256
 
 LABEL io.canfar.skaha.session.type="contributed" \
@@ -52,13 +52,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # wrapper points at this venv (with the pinned micromamba) instead of letting it
 # build a separate conda environment in the user's data dir.
 COPY --from=openscience /out/openscience /opt/openscience/bin/openscience
-RUN curl -fsSL -o /tmp/micromamba.tar.bz2 \
-        "https://micro.mamba.pm/api/micromamba/linux-64/${MICROMAMBA_VERSION}" \
-    && echo "${MICROMAMBA_ARCHIVE_SHA256}  /tmp/micromamba.tar.bz2" | sha256sum -c - \
-    && tar -xjf /tmp/micromamba.tar.bz2 -C /tmp bin/micromamba \
-    && echo "${MICROMAMBA_BINARY_SHA256}  /tmp/bin/micromamba" | sha256sum -c - \
-    && install -m 0755 /tmp/bin/micromamba /opt/openscience/bin/micromamba \
-    && rm -rf /tmp/micromamba.tar.bz2 /tmp/bin
+RUN curl -fsSL --retry 3 -o /tmp/micromamba \
+        "https://github.com/mamba-org/micromamba-releases/releases/download/${MICROMAMBA_VERSION}-0/micromamba-linux-64" \
+    && echo "${MICROMAMBA_BINARY_SHA256}  /tmp/micromamba" | sha256sum -c - \
+    && install -m 0755 /tmp/micromamba /opt/openscience/bin/micromamba \
+    && rm -f /tmp/micromamba
 COPY scripts/openscience-canfar.sh /opt/astroai/bin/openscience
 COPY config/science-py.txt /tmp/science-py.txt
 RUN chmod a+rx /opt/openscience/bin/openscience /opt/astroai/bin/openscience \
@@ -75,7 +73,7 @@ RUN chmod a+rx /opt/openscience/bin/openscience /opt/astroai/bin/openscience \
 ENV PATH="/opt/astroai/bin:${PATH}" \
     ASTROAI_SESSION_KIND=openscience
 
-COPY scripts/lib/skaha-proxy.sh scripts/lib/openscience-canfar-proxy.py \
+COPY scripts/lib/openscience-canfar-proxy.py \
      scripts/lib/astroai_lab_dock.py \
      scripts/lib/agent-wizard.py scripts/lib/orx-wire-compute.py \
      scripts/lib/session_title.py /opt/astroai/lib/
@@ -83,8 +81,7 @@ COPY scripts/common-init.sh scripts/startup-openscience.sh /cadc/
 COPY scripts/skaha-startup-openscience.sh /skaha/startup.sh
 RUN chmod a+rx /opt/astroai/lib/openscience-canfar-proxy.py /opt/astroai/lib/agent-wizard.py \
         /opt/astroai/lib/orx-wire-compute.py /opt/astroai/lib/session_title.py \
-        /cadc/*.sh /skaha/startup.sh \
-    && chmod a+r /opt/astroai/lib/skaha-proxy.sh
+        /cadc/*.sh /skaha/startup.sh
 
 EXPOSE 5000
 

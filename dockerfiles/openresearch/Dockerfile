@@ -12,7 +12,7 @@ ARG TAG=local
 # Keep in sync with dockerfiles/terminal/Dockerfile.
 ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
 ARG NODE_PTY_VERSION=1.1.0
-ARG WS_VERSION=8.21.3
+ARG WS_VERSION=8.23.1
 
 # orx embeds its web UI (ui/dist), so build that first, as upstream CI does:
 # node 22, the pnpm pinned in ui/package.json, frozen lockfile, vite build.
@@ -73,13 +73,14 @@ RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
         "ws@${WS_VERSION}" \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/ghostty-vt.wasm \
+    && (cd /opt/ghostty-web && node -e 'require("@lydell/node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}).onExit((e) => process.exit(e.exitCode))') \
     && chmod -R a+rX /opt/ghostty-web
 
 ENV PATH="/opt/astroai/bin:${PATH}" \
     ORX_NO_UPDATE_CHECK=1 \
     ASTROAI_SESSION_KIND=openresearch
 
-COPY scripts/lib/skaha-proxy.sh scripts/lib/orx-canfar-proxy.py \
+COPY scripts/lib/orx-canfar-proxy.py \
      scripts/lib/astroai_lab_dock.py \
      scripts/lib/agent-wizard.py scripts/lib/orx-wire-compute.py \
      scripts/lib/session_title.py /opt/astroai/lib/
@@ -87,8 +88,7 @@ COPY scripts/common-init.sh scripts/startup-openresearch.sh /cadc/
 COPY scripts/skaha-startup-openresearch.sh /skaha/startup.sh
 RUN chmod a+rx /opt/astroai/lib/orx-canfar-proxy.py /opt/astroai/lib/agent-wizard.py \
         /opt/astroai/lib/orx-wire-compute.py /opt/astroai/lib/session_title.py \
-        /cadc/*.sh /skaha/startup.sh \
-    && chmod a+r /opt/astroai/lib/skaha-proxy.sh
+        /cadc/*.sh /skaha/startup.sh
 
 EXPOSE 5000
 

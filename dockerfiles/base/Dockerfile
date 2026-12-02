@@ -63,6 +63,7 @@ RUN printf '%s\n' \
     iputils-ping \
     jq \
     less \
+    libatomic1 \
     libcfitsio-dev \
     libfftw3-dev \
     libgsl-dev \
@@ -119,19 +120,19 @@ ADD https://api.github.com/repos/rclone/rclone/releases/latest /tmp/rclone-relea
 RUN tag="$(jq -r .tag_name /tmp/rclone-release.json)" \
     && test -n "${tag}" && test "${tag}" != null \
     && cd /tmp \
-    && curl -fsSLO "https://github.com/rclone/rclone/releases/download/${tag}/rclone-${tag}-linux-amd64.deb" \
-    && curl -fsSL "https://github.com/rclone/rclone/releases/download/${tag}/SHA256SUMS" \
+    && curl -fsSLO --retry 5 --retry-all-errors "https://github.com/rclone/rclone/releases/download/${tag}/rclone-${tag}-linux-amd64.deb" \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/rclone/rclone/releases/download/${tag}/SHA256SUMS" \
         | grep " rclone-${tag}-linux-amd64.deb\$" | sha256sum -c - \
     && dpkg -i "rclone-${tag}-linux-amd64.deb" \
     && rclone version | sed -n 1p \
     && rm -f /tmp/rclone-*.deb /tmp/rclone-release.json
 
-# Node.js LTS (official tarball + sha256 supply-chain check) so every session
+# Node.js LTS (needs libatomic1; Node 25+ no longer bundles corepack) (official tarball + sha256 supply-chain check) so every session
 # image ships node/npm/npx on PATH — the single Node version across images.
 # x86_64-pinned (bake is single-arch amd64; no platform decls in docker-bake.hcl).
 # Bump NODE_LTS_VERSION + NODE_LTS_SHA256 together (SHASUMS256.txt on nodejs.org).
-ARG NODE_LTS_VERSION=24.19.0
-ARG NODE_LTS_SHA256=14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647
+ARG NODE_LTS_VERSION=26.14.0
+ARG NODE_LTS_SHA256=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
 RUN curl -fsSL -o /tmp/node.tar.xz \
       "https://nodejs.org/dist/v${NODE_LTS_VERSION}/node-v${NODE_LTS_VERSION}-linux-x64.tar.xz" \
     && echo "${NODE_LTS_SHA256}  /tmp/node.tar.xz" | sha256sum -c - \
@@ -143,12 +144,12 @@ RUN curl -fsSL -o /tmp/node.tar.xz \
 
 # Markdown TUIs — pinned GitHub releases (not in Debian apt). Bump VERSION +
 # SHA256 together. x86_64-only (bake is single-arch amd64).
-ARG GLOW_VERSION=3.0.0
-ARG GLOW_SHA256=13e05e4b2acc18d2aee44291aefe6325b077ec321b631a0cfa780e8e3bc33f78
+ARG GLOW_VERSION=3.1.0
+ARG GLOW_SHA256=cd7d25a9dda31e658b543b22628838f84fb4752d531ddbef882c3ef8133096d7
 ARG MDCAT_VERSION=2.7.1
 ARG MDCAT_SHA256=a5610f76a8f3ca1da84326ee42f4e7b00c7daa349ad831168e71c3fbb054dae2
-ARG OV_VERSION=0.54.0
-ARG OV_SHA256=f26ef7b180dbc6bb07677f31d0a73629528b30624cb6203919f23dc6d54f9797
+ARG OV_VERSION=0.55.0
+ARG OV_SHA256=1f96c964fbba48b000ee4cba6ac9ba6d8ba322e0ccdcc2052501b96b4a989838
 RUN curl -fsSL -o /tmp/glow.tar.gz \
       "https://github.com/charmbracelet/glow/releases/download/v${GLOW_VERSION}/glow_${GLOW_VERSION}_Linux_x86_64.tar.gz" \
     && echo "${GLOW_SHA256}  /tmp/glow.tar.gz" | sha256sum -c - \
@@ -222,6 +223,21 @@ RUN chmod a+rx /opt/astroai/lib/assert-image-python.sh \
     && test -f /etc/astroai-lab/hooks.sh \
     && HOME=/tmp WORK=/srcdir SCRATCH=/scratch \
        /opt/canfar/bin/canfar-lab env export --no-ensure >/dev/null \
+    && uv cache clean
+
+# Ray Jobs client in /opt/canfar for canfar-lab's job tools (MCP job_submit /
+# job_run / job_list, `canfar lab run|jobs`) in every session image; same pin as
+# the cluster (config/ray-deps.txt). Clusters started from a session use
+# ray-manager/ray-worker at this image's TAG: build releases with
+# BUILD_TAG=<tag>; a "local" build falls back to latest (common-init.sh).
+ARG TAG=local
+ENV RAY_IMAGE_TAG=${TAG}
+COPY config/ray-deps.txt /tmp/ray-deps.txt
+COPY scripts/lib/install-ray-venv.sh /tmp/install-ray-venv.sh
+RUN bash /tmp/install-ray-venv.sh /opt/canfar /tmp/ray-deps.txt \
+    && /opt/canfar/bin/python -c "from ray.job_submission import JobSubmissionClient" \
+    && chmod -R a+rwX /opt/canfar \
+    && rm -f /tmp/ray-deps.txt /tmp/install-ray-venv.sh \
     && uv cache clean
 
 COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh scripts/lib/skaha-proxy.sh \
