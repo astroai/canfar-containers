@@ -5,6 +5,9 @@ ARG REGISTRY=images.canfar.net
 ARG OWNER=astroai
 ARG TAG=local
 
+# Optional canfar-lab wheel(s) for the Ray venv (see ray-base).
+FROM scratch AS canfar-lab-dist
+
 FROM ${REGISTRY}/${OWNER}/base:${TAG}
 
 ARG TAG=local
@@ -20,17 +23,28 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Same Ray pin + PYTHON_VERSION as ray-worker (config/ray-deps.txt). canfar-lab
 # floats; /opt/canfar already has it from base.
-COPY config/ray-deps.txt config/canfar-lab.txt /tmp/
+COPY config/ray-deps.txt config/ray-lab.txt /tmp/
 COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
 ADD https://pypi.org/pypi/canfar-lab/json /tmp/canfar-lab-pypi.json
 RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
     && uv venv --python python3 /opt/astroai/venv/ray \
     && assert-image-python /opt/astroai/venv/ray/bin/python \
     && bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/ray /tmp/ray-deps.txt \
-    && uv pip install --python /opt/astroai/venv/ray -r /tmp/canfar-lab.txt \
+    && uv pip install --python /opt/astroai/venv/ray -r /tmp/ray-lab.txt \
     && uv pip install --python /opt/astroai/venv/ray \
         fastapi uvicorn[standard] python-multipart httpx websockets \
-    && rm -f /tmp/ray-deps.txt /tmp/canfar-lab.txt /tmp/canfar-lab-pypi.json \
+    && rm -f /tmp/ray-deps.txt /tmp/ray-lab.txt /tmp/canfar-lab-pypi.json \
+    && uv cache clean
+
+# 2. Unreleased canfar-lab wheel (optional), then the autoscaler smoke test.
+COPY scripts/lib/ray-autoscaler-smoke.py /opt/astroai/lib/ray-autoscaler-smoke.py
+RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
+    shopt -s nullglob; wheels=(/tmp/canfar-lab-dist/canfar_lab-*.whl); \
+    if (( ${#wheels[@]} )); then \
+        uv pip install --python /opt/astroai/venv/ray --upgrade "${wheels[@]}" "canfar>=1.6,<2" \
+        || { echo "could not install the canfar-lab wheel(s) from canfar-lab-dist" >&2; exit 1; }; \
+    fi \
+    && /opt/astroai/venv/ray/bin/python /opt/astroai/lib/ray-autoscaler-smoke.py \
     && /opt/astroai/venv/ray/bin/canfar-lab cluster --help >/dev/null \
     && /opt/astroai/venv/ray/bin/canfar-lab autoscaler --help >/dev/null \
     && printf '%s\n' \

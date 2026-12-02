@@ -40,7 +40,8 @@ DEFAULT_IMAGES := \
 
 # Buildable, not in build-all (Studio covers them; bake targets kept)
 EXTRA_IMAGES := marimo vscode notebook \
-	improc-terminal improc-notebook specproc-terminal specproc-notebook
+	improc-terminal improc-notebook specproc-terminal specproc-notebook \
+	ray-worker-improc
 
 ALL_IMAGES := $(DEFAULT_IMAGES) $(EXTRA_IMAGES)
 

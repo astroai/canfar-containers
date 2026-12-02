@@ -4,6 +4,11 @@
 
 ARG PYTHON_VERSION=3.13
 
+# Optional canfar-lab wheel(s) newer than PyPI for the Ray venv (bake context
+# canfar-lab-dist; make passes CANFAR_LAB_DIST). Empty: PyPI within the
+# bounds in config/ray-lab.txt.
+FROM scratch AS canfar-lab-dist
+
 FROM astroai-python:${PYTHON_VERSION}
 
 LABEL org.opencontainers.image.title="AstroAI Ray Base (slim)" \
@@ -40,7 +45,7 @@ RUN mkdir -p /opt/astroai/{bin,cache,lib,venv} /cadc "${WORK}" \
 
 # Minimal lab + Ray. canfar-lab floats; Ray is exact-pinned in ray-deps.txt so
 # manager and worker share one cluster ABI (same Ray + PYTHON_VERSION).
-COPY config/canfar-lab.txt config/ray-deps.txt /tmp/
+COPY config/canfar-lab.txt config/ray-lab.txt config/ray-deps.txt /tmp/
 COPY scripts/lib/assert-image-python.sh scripts/lib/install-ray-venv.sh /opt/astroai/lib/
 ADD https://pypi.org/pypi/canfar-lab/json /tmp/canfar-lab-pypi.json
 RUN chmod a+rx /opt/astroai/lib/assert-image-python.sh /opt/astroai/lib/install-ray-venv.sh \
@@ -59,9 +64,20 @@ RUN chmod a+rx /opt/astroai/lib/assert-image-python.sh /opt/astroai/lib/install-
     && uv venv --python python3 /opt/astroai/venv/ray \
     && assert-image-python /opt/astroai/venv/ray/bin/python \
     && bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/ray /tmp/ray-deps.txt \
-    && uv pip install --python /opt/astroai/venv/ray -r /tmp/canfar-lab.txt \
-    && rm -f /tmp/ray-deps.txt /tmp/canfar-lab.txt /tmp/canfar-lab-pypi.json \
+    && uv pip install --python /opt/astroai/venv/ray -r /tmp/ray-lab.txt \
+    && rm -f /tmp/ray-deps.txt /tmp/canfar-lab.txt /tmp/ray-lab.txt /tmp/canfar-lab-pypi.json \
     && uv cache clean
+
+COPY scripts/lib/ray-autoscaler-smoke.py /opt/astroai/lib/ray-autoscaler-smoke.py
+RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
+    shopt -s nullglob; wheels=(/tmp/canfar-lab-dist/canfar_lab-*.whl); \
+    if (( ${#wheels[@]} )); then \
+        uv pip install --python /opt/astroai/venv/ray --upgrade "${wheels[@]}" "canfar>=1.6,<2" \
+        && uv cache clean \
+        || { echo "could not install the canfar-lab wheel(s) from canfar-lab-dist" >&2; exit 1; }; \
+    fi \
+    && /opt/astroai/venv/ray/bin/canfar-lab --version \
+    && /opt/astroai/venv/ray/bin/python /opt/astroai/lib/ray-autoscaler-smoke.py
 
 COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh /opt/astroai/lib/
 

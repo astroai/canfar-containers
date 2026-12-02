@@ -18,7 +18,7 @@ variable "DSH_VERSION" {
   default = "newest"
 }
 
-# Local canfar-lab wheel dir for the Studio images (empty: latest from PyPI).
+# Local canfar-lab wheel dir for the Studio and Ray images (empty: PyPI).
 # make sets it to ../canfar-lab/dist when that holds a wheel.
 variable "CANFAR_LAB_DIST" {
   default = ""
@@ -163,9 +163,10 @@ target "studio" {
 target "ray-base" {
   context    = "."
   dockerfile = "dockerfiles/ray-base/Dockerfile"
-  contexts = {
-    "astroai-python:${PYTHON_VERSION}" = "target:python"
-  }
+  contexts = merge(
+    { "astroai-python:${PYTHON_VERSION}" = "target:python" },
+    CANFAR_LAB_DIST != "" ? { "canfar-lab-dist" = CANFAR_LAB_DIST } : {},
+  )
   tags = ["${REGISTRY}/${OWNER}/ray-base:${TAG}"]
   args = {
     PYTHON_VERSION = "${PYTHON_VERSION}"
@@ -189,9 +190,10 @@ target "ray-worker" {
 target "ray-manager" {
   context    = "."
   dockerfile = "dockerfiles/ray-manager/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base"
-  }
+  contexts = merge(
+    { "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base" },
+    CANFAR_LAB_DIST != "" ? { "canfar-lab-dist" = CANFAR_LAB_DIST } : {},
+  )
   tags = ["${REGISTRY}/${OWNER}/ray-manager:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
@@ -208,6 +210,23 @@ target "improc" {
     "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base"
   }
   tags = ["${REGISTRY}/${OWNER}/improc:${TAG}"]
+  args = {
+    REGISTRY = "${REGISTRY}"
+    OWNER    = "${OWNER}"
+    TAG      = "${TAG}"
+  }
+}
+
+# Ray worker on improc: tasks run in the improc science venv (node pool
+# image=ray-worker-improc). Not in build-all: improc is large; build it when
+# a pool needs it (make build-ray-worker-improc).
+target "ray-worker-improc" {
+  context    = "."
+  dockerfile = "dockerfiles/ray-worker-improc/Dockerfile"
+  contexts = {
+    "${REGISTRY}/${OWNER}/improc:${TAG}" = "target:improc"
+  }
+  tags = ["${REGISTRY}/${OWNER}/ray-worker-improc:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
     OWNER    = "${OWNER}"
