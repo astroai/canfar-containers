@@ -42,11 +42,11 @@ dependencies = [
     "python-multipart>=0.0.9",
     "httpx>=0.27",
     "websockets>=12",
-    "canfar>=1.4.1",
+    "canfar>=1.6,<2",
     # Cluster lifecycle + CANFAR ops ship in canfar-lab (`canfar_workload`).
     # PyPI package. The container TAG is the user-facing version; images
     # reinstall the latest release at build time.
-    "canfar-lab>=0.7.0",
+    "canfar-lab>=0.9.0",
 ]
 
 [dependency-groups]

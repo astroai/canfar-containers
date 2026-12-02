@@ -199,7 +199,7 @@ class TestAuthStatus:
                 cfg = MagicMock()
                 cfg.active.authentication = "cadc"
                 cfg.active.server = "https://example.com"
-                cfg.get_credential.return_value = "ok"
+                cfg.authentication = {"cadc": MagicMock()}
                 MockConfig.return_value = cfg
 
                 result = ops.auth_status()
@@ -224,7 +224,7 @@ class TestAuthStatus:
             cfg = MagicMock()
             cfg.active.authentication = "cadc"
             cfg.active.server = "https://example.com"
-            cfg.get_credential.side_effect = KeyError("cadc")
+            cfg.authentication = {}
             MockConfig.return_value = cfg
 
             result = ops.auth_status()
@@ -237,7 +237,7 @@ class TestAuthStatus:
             cfg = MagicMock()
             cfg.active.authentication = "cadc"
             cfg.active.server = "https://example.com"
-            cfg.get_credential.return_value = "ok"
+            cfg.authentication = {"cadc": MagicMock()}
             MockConfig.return_value = cfg
             with patch.object(ops, "_fresh_session") as mock_fresh:
                 mock_fresh.return_value.fetch.side_effect = RuntimeError("connection refused")
@@ -249,7 +249,7 @@ class TestAuthStatus:
 class TestCanfarOpsCreateHeadless:
     def test_success_single_replica(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_configured", return_value=True):
+        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
             with patch("canfar_workload.canfar_ops._registry_env", return_value={"REG": "val"}):
                 with patch.object(ops, "_fresh_session") as mock_new:
                     mock_sess = MagicMock()
@@ -271,7 +271,7 @@ class TestCanfarOpsCreateHeadless:
 
     def test_multiple_replicas(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_configured", return_value=True):
+        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
             with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
                 with patch.object(ops, "_fresh_session") as mock_new:
                     mock_sess = MagicMock()
@@ -290,7 +290,7 @@ class TestCanfarOpsCreateHeadless:
 
     def test_no_registry_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_configured", return_value=False):
+        with patch("canfar_workload.canfar_ops._registry_credential", return_value=None):
             with pytest.raises(RuntimeError, match="Harbor registry credentials"):
                 ops.create_headless(
                     name="x",
@@ -299,7 +299,7 @@ class TestCanfarOpsCreateHeadless:
 
     def test_create_returns_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_configured", return_value=True):
+        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
             with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
                 with patch.object(ops, "_fresh_session") as mock_new:
                     mock_sess = MagicMock()
@@ -313,7 +313,7 @@ class TestCanfarOpsCreateHeadless:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         ops = CanfarOps()
-        with patch("canfar_workload.canfar_ops._registry_configured", return_value=True):
+        with patch("canfar_workload.canfar_ops._registry_credential", return_value=MagicMock()):
             with patch("canfar_workload.canfar_ops._registry_env", return_value={}):
                 with patch.object(ops, "_fresh_session") as mock_new:
                     mock_sess = MagicMock()
