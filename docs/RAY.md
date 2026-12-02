@@ -40,6 +40,7 @@ every node. Persist cluster state under `/arc/home/<user>/` or
 |-------|------------|--------|--------|
 | `ray-manager` | Contributed | Register — users launch this | Fat `base` (compilers + shell tools) |
 | `ray-worker` | Headless | Manager launches workers | Slim `ray-base` (python bake stage) |
+| `ray-worker-improc` | Headless | Pools with `image=ray-worker-improc` | `improc` + Ray in the science venv |
 | `ray-base` | Build-only | — | Minimal apt + `canfar-lab` + Ray |
 
 Workers join with the image Ray venv. Env snapshots stay on `/arc`
@@ -65,6 +66,12 @@ Ray layers use the **same bake `TAG` as `base`**.
 (`ray[default]==…`). Bump that pin deliberately and rebuild both with
 `make build-ray`. Floating Ray independently on each image would break joins.
 
+The Ray venvs bound `canfar-lab` and `canfar` (`config/ray-lab.txt`) because
+the head runs the autoscaler from canfar-lab. The build runs
+`scripts/lib/ray-autoscaler-smoke.py` (provider import, Ray schema check of
+the generated YAML, one stubbed scale-up). An unreleased canfar-lab:
+`make build-ray CANFAR_LAB_DIST=/path/to/canfar-lab/dist`.
+
 For Jobs / Dashboard on CANFAR, start the manager with **≥8 GiB** memory.
 
 If headless probes hang Pending, see
@@ -73,24 +80,49 @@ or set `CANFAR_RAY_SKIP_PREFLIGHT=1` for UI-only checks.
 
 ## Authentication
 
-From any AstroAI session (terminal/vscode):
+Two separate things:
 
-```bash
-canfar login
-canfar create --name raymgr contributed images.canfar.net/astroai/ray-manager:latest
-```
+1. **CANFAR** — the manager launches workers with your CANFAR credentials:
+   run `canfar login` once from any AstroAI session. Credentials live in
+   `~/.canfar/config.yaml` (and `~/.ssl/cadcproxy.pem`) on `/arc/home`. The
+   manager works on a private copy on its own `/scratch`
+   (`CANFAR_LAB_PRIVATE_CONFIG_DIR`) and never rewrites the shared file, so
+   it cannot change the server or credentials your other sessions use.
+2. **Ray token** — every cluster runs with `RAY_AUTH_MODE=token`. The first
+   manager creates `~/.ray/auth_token` (mode 0600, directory 0700). The head,
+   the workers (which get only `RAY_AUTH_TOKEN_PATH`, never the value) and
+   every client present it. Without it nobody on the pod network can submit
+   jobs, run code on your workers, or reach the dashboard.
 
-Credentials persist as `~/.canfar/config.yaml` (and optionally
-`~/.ssl/cadcproxy.pem`) on `/arc/home`. The manager reuses that volume to launch
-workers via the `canfar` Python client.
+The manager API, UI actions and the `/dashboard/` proxy need the token as
+`Authorization: Bearer <token>` or `X-Ray-Authorization: Bearer <token>`
+(canfar-lab sends the second when `Authorization` carries a CANFAR token for
+the Skaha proxy). The UI asks for it once and keeps an HttpOnly,
+SameSite=Strict cookie. `/healthz` and `/readyz` stay open.
+`RAY_MANAGER_API_SECRET` adds a second accepted secret;
+`RAY_MANAGER_AUTH=off` disables the check (local tests only).
 
-For maintainer headless pulls when required:
+`canfar lab run`, `RayExecutor` and `canfar lab cluster status` read the
+token from `~/.ray/auth_token` and keep the x509 / `CANFAR_TOKEN` hook for
+the Skaha proxy. To rotate: stop the cluster, delete `~/.ray/auth_token`,
+start again.
 
-```bash
-canfar config set registry.url https://images.canfar.net
-canfar config set registry.username <harbor-user>
-canfar config set registry.secret <harbor-cli-secret>
-```
+### Registry
+
+Workers launch **public first**. Skaha refuses unlabelled Harbor tags; only
+then does the provider retry `--private` with a credential from the canfar
+config, and it remembers that image. The secret is never put in worker env.
+Tests read it from `CANFAR_REGISTRY__*` or `~/.docker/config.json` at run
+time and never write it to `/arc` (`CANFAR_TEST_PERSIST_REGISTRY=1` opts in
+to the old bootstrap).
+
+**Operators:** label every Ray image tag you publish so users need no
+credential. In Harbor (`images.canfar.net`), open project `astroai`, the
+repository (`ray-manager`, `ray-worker`, `ray-worker-improc`), select the
+tag, **Add labels**, and add the platform label (`contributed` for
+`ray-manager`, `headless` for the workers). Release tags get labelled by
+`make release-push`; ad-hoc tags (`26.12-ray1`) stay unlabelled and need
+`--private`.
 
 ## Network preflight
 
@@ -175,11 +207,12 @@ canfar lab cluster start
 canfar lab run train.py --cpus 2   # discovers the Running manager automatically
 ```
 
-`cluster start` writes `~/.config/canfar/lab/ray-manager.env` and creates the
-manager if needed. Ray adds `ray-as-*` workers when the job needs CPUs.
-Size the ceiling with `--min-workers` / `--max-workers` / `--cores` / `--ram`
-/ `--gpus`. If a manager was already running when you changed sizing, stop it
-and start a new one so it sources the env file.
+`cluster start` writes the per-user cluster config (below) and creates the
+manager if needed. Ray adds `ray-as-*` workers when a job needs resources
+and removes them when idle. Pool changes apply to a running manager;
+changing the manager itself (mode, image, autoscaler version) replaces it,
+and `cluster start` refuses to replace a manager with running jobs unless
+you pass `--force`.
 
 The manager UI still exists for auth, the network check, and fallback
 create/stop. Sequence when using the UI:
@@ -217,31 +250,123 @@ state** refreshes membership for an active cluster after restart.
 
 ## Autoscaling (Ray-native, on demand)
 
-Ray's own autoscaler launches and destroys `ray-worker` sessions as jobs need
-CPUs. The manager head starts with
-`ray start --head --autoscaling-config=<yaml>` when enabled; a CANFAR
-`NodeProvider` (in `astroai_workload`, `ray-as-*` sessions) does the scaling.
+**One Ray cluster per user.** Your workloads share it through typed **node
+pools**; never share a cluster across users (one token, one set of
+credentials, one `/arc/home`).
 
-Turn it on with the hub button or:
+The head starts with `ray start --head --autoscaling-config=<yaml>`. Ray's
+autoscaler (v1 by default; `--autoscaler-version 2` opts in to v2) drives a
+CANFAR node provider from canfar-lab (`canfar_workload.autoscaler`). Each
+update it lists Skaha once, launches `ray-as-<cluster>-<pool>-*` headless
+sessions with `replicas=N`, and deletes idle or failed ones.
 
-```bash
-canfar lab cluster start
+### Cluster config on /arc
+
+```
+~/.canfar/lab/ray/
+  active                         name of your cluster (one per user)
+  clusters/<name>/
+    cluster.json                 pools + manager settings (canfar lab cluster start)
+    autoscaling.yaml             generated for Ray (re-read every update)
+    autoscaler-status.json       provider status: pools, Pending ages, errors
+    head.json                    head pod IP and ports (headless clients)
+    nodes/<session>.json         worker IPs (Skaha does not report pod IPs)
+    manager-heartbeat            workers exit when it goes stale
 ```
 
-That writes `~/.config/canfar/lab/ray-manager.env` (Skaha rejects `-e` on
-contributed sessions). `startup-ray-manager.sh` sources the file before
-launching the head. Head advertises 0 CPUs, so a job with `--cpus ≥ 1`
-triggers workers. Idle workers stop after
-`RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES` (default 5). Delete the file to turn
-autoscaling off for the next manager.
+Skaha rejects `-e` on contributed sessions, so the manager reads this
+directory (`canfar-lab autoscaler manager-env`). An old
+`~/.config/canfar/lab/ray-manager.env` is converted once.
 
-Verify end-to-end on CANFAR (manager UI + dynamic scale-up + idle scale-down):
+### Node pools
+
+| Pool | Shape | Max | Use |
+|------|-------|-----|-----|
+| `cpu` | flexible 2c/8G | 8 | default |
+| `cpu-io` | flexible 4c/16G, 4 Pending | 8 | download-heavy fan-out |
+| `mem-xl` | fixed 8c/64G, then flexible | 2 | big-memory reduce steps |
+| `gpu` | fixed 4c/16G + 1 GPU | 1 | GPU tasks (no flexible fallback) |
+
+```bash
+canfar lab cluster start --pool cpu-io:image=ray-worker-improc --pool mem-xl
+canfar lab cluster pools          # pools, shapes and their Ray resource names
+canfar lab cluster status         # per-pool running/starting/pending, errors
+```
+
+Each worker advertises `pool_<name>` (dashes become underscores) and the
+label `astroai.pool=<name>`. Pin work to a pool:
+
+```python
+@ray.remote(num_cpus=4, resources={"pool_cpu_io": 1})
+def fetch(exposure): ...
+
+@ray.remote(num_cpus=8, memory=40 * 2**30, resources={"pool_mem_xl": 1})
+def assemble(tile): ...
+```
+
+**Flexible first.** CANFAR RAM is close to fully allocated: a fixed request
+can stay Pending for hours while a flexible pod starts in under a minute.
+A fixed pool's launch that stays Pending past `pending_minutes` is deleted
+and the next launch uses its fallback shape. Launch failures back off
+(20 s doubling to 10 min) and Skaha's error text shows in
+`cluster status`, the status JSON and the UI.
+
+**Memory.** Workers pass `--memory` and `--object-store-memory` (65% / 20%
+of the pool's RAM), capped by the pod's cgroup limit, so a flexible pod does
+not advertise the node's whole RAM.
+
+**Images.** `ray-worker` (slim) or `ray-worker-improc` (Ray inside the
+improc science venv: astropy, photutils, torch, sourcextractor++). For a
+pixi environment on `/arc`, point tasks at its interpreter:
+
+```python
+ray.init(runtime_env={"py_executable": "/arc/projects/<group>/envs/cfhtcast/.pixi/envs/default/bin/python"})
+```
+
+The environment needs the same Python minor and `ray[default]==<pin>`.
+
+### Two workloads on one cluster (cfhtcast + pensus)
+
+```bash
+canfar lab cluster start \
+  --pool cpu-io:image=ray-worker-improc,max=8 \
+  --pool mem-xl:max=2
+canfar lab run cfhtcast_fetch.py --cpus 0   # driver on the head, tasks pin pool_cpu_io
+canfar lab run pensus_assemble.py --cpus 0  # tasks pin pool_mem_xl
+```
+
+`max_workers` per pool is the quota between the two: cfhtcast's downloads
+cannot take pensus's big-memory nodes, and each pool scales to zero when its
+workload is idle. For many independent shell jobs without Ray, see
+`canfar lab fanout`.
+
+### Headless manager
+
+`canfar lab cluster start --mode headless` runs the manager as a headless
+session (no interactive-session slot). It writes `head.json`; clients in
+your other sessions use `http://<head pod IP>:8265` with the token. There is
+no Skaha URL, so the browser dashboard is only reachable from a session on
+the platform.
+
+### Limits
+
+- **Head restarts are fatal to running work.** Workers keep running for
+  `gcs_rpc_server_reconnect_timeout_s` (Ray default 60 s;
+  `--gcs-reconnect-timeout` raises it) and exit when the head does not come
+  back. Ray has no GCS fault tolerance without external Redis.
+- Idle workers stop after `idle_timeout_minutes` (default 5).
+- The manager deletes finished `ray-as-*` sessions of its cluster every
+  5 minutes and on start.
+
+Verify end-to-end on CANFAR (join, a task on 2 nodes, idle scale-down):
 
 ```bash
 make test-canfar-ray-autoscale TAG=$(date -u +%y.%m)
 ```
 
 ## Manager API
+
+All routes except `/healthz`, `/readyz` and `/login` need the Ray token.
 
 | Endpoint | Purpose |
 |----------|---------|
@@ -252,7 +377,7 @@ make test-canfar-ray-autoscale TAG=$(date -u +%y.%m)
 | `POST /api/v1/cluster/reconcile` | Refresh state |
 | `POST /api/v1/cluster/clean-orphans` | Destroy untracked workers |
 | `POST /api/v1/workers/{id}/retry` | Retry a failed worker |
-| `GET /api/v1/status` | Full cluster JSON |
+| `GET /api/v1/status` | Full cluster JSON, with an `autoscaler` block per pool |
 | `GET /api/v1/workers/{id}/logs` | Archived worker logs |
 
 ## Layout

@@ -74,6 +74,8 @@ while (( SECONDS < deadline )); do
     sleep 2
 done
 
+# The manager API needs the cluster's Ray token (created by the manager).
+AUTH_HDR=(-H "Authorization: Bearer $(cat "${FAKE_ARC}/home/testuser/.ray/auth_token")")
 HEAD_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "ray-mgr-${CLUSTER_ID}")"
 touch "${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER_ID}/manager-heartbeat"
 (while true; do touch "${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER_ID}/manager-heartbeat"; sleep 2; done) &
@@ -90,6 +92,7 @@ docker run -d --name "ray-wrk-${CLUSTER_ID}-1" \
     -e RAY_SPILL_DIR="/scratch/ray/${CLUSTER_ID}/w1" \
     -e RAY_MANAGER_HEARTBEAT_PATH="${HEARTBEAT}" \
     -e RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS=120 \
+    -e RAY_AUTH_MODE=token -e RAY_AUTH_TOKEN_PATH="${HOME}/.ray/auth_token" \
     -v "${FAKE_ARC}:/arc" -v "${FAKE_SCRATCH}:/scratch" \
     "${WRK}" >/dev/null
 
@@ -99,7 +102,7 @@ echo "Manager ${HEAD_IP} · worker ${WRK_IP}"
 echo "Waiting for worker to join Ray..."
 deadline=$((SECONDS + 90))
 while (( SECONDS < deadline )); do
-    NODES="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+    NODES="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
         -fsS "http://ray-mgr-${CLUSTER_ID}:5000/api/v1/status" 2>/dev/null \
         | python3 -c "import json,sys; print(json.load(sys.stdin).get('ray_nodes_alive',0))" 2>/dev/null || echo 0)"
     if [[ "${NODES}" -ge 2 ]]; then
@@ -146,13 +149,13 @@ with open(path, "w", encoding="utf-8") as fh:
     fh.write("\n")
 PY
 
-REC_JSON="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+REC_JSON="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS --max-time 60 -X POST "http://ray-mgr-${CLUSTER_ID}:5000/api/v1/cluster/reconcile")"
 JOINED="$(printf '%s' "${REC_JSON}" | python3 -c "import json,sys; print(json.load(sys.stdin).get('joined_workers',0))")"
 echo "Joined workers: ${JOINED}"
 [[ "${JOINED}" -ge 1 ]] || FAILURES=$((FAILURES + 1))
 
-STOP_JSON="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+STOP_JSON="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS --max-time 60 -X POST "http://ray-mgr-${CLUSTER_ID}:5000/api/v1/cluster/stop")"
 STOP_PHASE="$(printf '%s' "${STOP_JSON}" | python3 -c "import json,sys; print((json.load(sys.stdin).get('cluster') or {}).get('phase',''))")"
 echo "Phase after stop: ${STOP_PHASE}"

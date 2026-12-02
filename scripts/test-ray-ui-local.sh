@@ -64,8 +64,10 @@ check() {
     fi
 }
 
+# The manager API needs the cluster's Ray token (created by the manager).
+AUTH_HDR=(-H "Authorization: Bearer $(cat "${FAKE_ARC}/home/testuser/.ray/auth_token")")
 BASE="http://ray-ui-test:5000"
-HTML="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" -fsS "${BASE}/")"
+HTML="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" -fsS "${BASE}/")"
 
 echo "Ray manager UI verification"
 [[ "${SMOKE}" -eq 1 ]] && echo "(smoke mode — skipping dashboard proxy wait)"
@@ -89,13 +91,13 @@ os.environ.pop('skaha_sessionid', None)
 assert public_path('/dashboard/') == '/dashboard/'
 print('ok')
 "
-check "auth status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "auth status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS "${BASE}/api/v1/auth/status" | grep -q '"authenticated"'
-check "status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS "${BASE}/api/v1/status" | grep -q '"ray_address"'
-check "dashboard status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "dashboard status JSON" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS "${BASE}/api/v1/dashboard/status" | grep -q '"path"'
-check "dashboard redirect" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "dashboard redirect" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -sS -o /dev/null -w '%{http_code} %{redirect_url}' "${BASE}/dashboard" \
     | grep -qE '307 .*/dashboard/'
 # Wait for Ray Dashboard process (enabled on head start, proxied under /dashboard/).
@@ -104,7 +106,7 @@ if [[ "${SMOKE}" -eq 0 ]]; then
 dash_ok=0
 dash_deadline=$((SECONDS + 90))
 while (( SECONDS < dash_deadline )); do
-    code="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+    code="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
         -sS -o /dev/null -w '%{http_code}' "${BASE}/dashboard/" || true)"
     if [[ "${code}" == "200" ]]; then
         dash_ok=1
@@ -114,9 +116,9 @@ while (( SECONDS < dash_deadline )); do
 done
 check "dashboard proxy 200" test "${dash_ok}" -eq 1
 fi
-check "preflight POST" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "preflight POST" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS -o /dev/null -w '%{http_code}' -X POST "${BASE}/actions/preflight" | grep -qE '303|200'
-check "reconcile POST" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
+check "reconcile POST" docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" \
     -fsS -o /dev/null -w '%{http_code}' -X POST "${BASE}/actions/reconcile" | grep -q '303'
 
 echo ""

@@ -344,7 +344,7 @@ test-canfar-ray-gpu: ## CANFAR 1-worker cluster with gpu=1
 	CANFAR_RAY_GPUS=1 CANFAR_RAY_WORKER_COUNT=1 CANFAR_RAY_MIN_JOINED=1 \
 		./scripts/test-canfar-ray.sh $(TAG)
 
-test-canfar-ray-autoscale: ## CANFAR Ray autoscaler: bootstrap env + scale-up/down
+test-canfar-ray-autoscale: ## CANFAR Ray autoscaler: cluster config on /arc, join, 2-node job, scale-down
 	chmod +x scripts/test-canfar-ray.sh scripts/bootstrap-ray-manager-env.sh
 	CANFAR_RAY_AUTOSCALING=1 ./scripts/test-canfar-ray.sh $(TAG)
 

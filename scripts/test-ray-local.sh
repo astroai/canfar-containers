@@ -197,13 +197,21 @@ else
 fi
 
 echo ""
-echo "A driver without the token is refused..."
-if docker exec -e RAY_AUTH_MODE=disabled -e RAY_AUTH_TOKEN_PATH=/nonexistent "ray-mgr-${CLUSTER_ID}" \
-    timeout 60 python -c 'import ray; ray.init(address="auto"); print(ray.cluster_resources())' >/dev/null 2>&1; then
+echo "A driver in another pod without the token is refused..."
+# Another pod on the network without the token (the threat: any session
+# can reach the head's ports). It must not connect.
+noauth_out="$(docker run --rm --network "${NETWORK}" -e HOME=/tmp -e RAY_AUTH_MODE=token \
+    --entrypoint timeout "${WRK}" 60 /opt/astroai/venv/ray/bin/python -c \
+    "import ray; ray.init(address='${HEAD_IP}:6379'); print('CONN' + 'ECTED', ray.cluster_resources())" 2>&1 || true)"
+if grep -q CONNECTED <<< "${noauth_out}"; then
     echo "FAIL a driver without the token connected" >&2
     FAILURES=$((FAILURES + 1))
+elif grep -qiE 'auth|token|unauthenticated' <<< "${noauth_out}"; then
+    echo "PASS driver without the token refused ($(grep -oiE '[^.]*(auth|token)[^.]*' <<< "${noauth_out}" | head -1 | cut -c1-120))"
 else
-    echo "PASS driver without the token refused"
+    echo "FAIL driver without the token failed for another reason:" >&2
+    tail -5 <<< "${noauth_out}" >&2
+    FAILURES=$((FAILURES + 1))
 fi
 
 echo ""

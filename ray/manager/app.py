@@ -38,7 +38,7 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel, Field
 
-import auth
+import auth as mgr_auth
 import autoscaler_view
 from background_tasks import active_operation, start_background
 from dashboard_proxy import dashboard_ready, dashboard_upstream
@@ -170,7 +170,7 @@ app.include_router(dashboard_router)
 @app.middleware("http")
 async def require_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
     """Every route but health checks and the login form needs the Ray token."""
-    if not auth.needs_auth(request.url.path) or auth.is_authenticated(
+    if not mgr_auth.needs_auth(request.url.path) or mgr_auth.is_authenticated(
         request.headers, request.cookies
     ):
         return await call_next(request)
@@ -215,13 +215,13 @@ def login_form() -> str:
 @app.post("/login")
 def login(request: Request, token: str = Form(...)) -> Response:
     secret = token.strip()
-    if not auth.check_credentials(secret):
+    if not mgr_auth.check_credentials(secret):
         return HTMLResponse(_login_page("That is not this cluster's token."), status_code=401)
     resp = RedirectResponse(public_path("/"), status_code=303)
     secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     resp.set_cookie(
-        auth.SESSION_COOKIE,
-        auth.session_cookie_value(secret),
+        mgr_auth.SESSION_COOKIE,
+        mgr_auth.session_cookie_value(secret),
         httponly=True,
         samesite="strict",
         secure=secure,
@@ -234,7 +234,7 @@ def login(request: Request, token: str = Form(...)) -> Response:
 @app.post("/logout")
 def logout() -> Response:
     resp = RedirectResponse(public_path("/login"), status_code=303)
-    resp.delete_cookie(auth.SESSION_COOKIE, path=public_path("/"))
+    resp.delete_cookie(mgr_auth.SESSION_COOKIE, path=public_path("/"))
     return resp
 
 
@@ -933,7 +933,7 @@ def _cluster_payload(state: Any, nodes: list[dict[str, Any]] | None = None) -> d
         "setup_ready": setup_ready(authenticated=auth.authenticated, preflight=preflight),
         "joined_workers": len(_store.joined_workers(state)) if state else 0,
         "operation": op.as_dict() if op else None,
-        "auth_mode": "off" if auth.auth_disabled() else "token",
+        "auth_mode": "off" if mgr_auth.auth_disabled() else "token",
     }
     autoscaler = autoscaler_view.read_status(_settings.cluster_id)
     payload["autoscaler"] = {
