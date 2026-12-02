@@ -326,7 +326,13 @@ create_manager_session() {
     local ram="${RAY_MANAGER_RAM:-8}"
     # Note: Skaha rejects env/cmd/args on contributed sessions — server pin must
     # live in /arc/home via bootstrap (ACTIVE_SERVER), not manager create -e.
-    canfar create --name "${SESSION_NAME}" --cpu "${cores}" --memory "${ram}" "${PRIVATE[@]}" \
+    # Flexible by default (RAY_MANAGER_FIXED=1 for --cpu/--memory): with the
+    # platform's RAM nearly fully allocated a fixed request can Pend for hours.
+    local -a res=()
+    if [[ "${RAY_MANAGER_FIXED:-0}" == "1" ]]; then
+        res=(--cpu "${cores}" --memory "${ram}")
+    fi
+    canfar create --name "${SESSION_NAME}" "${res[@]}" "${PRIVATE[@]}" \
         contributed "${FULL_IMAGE}" 2>&1
 }
 
