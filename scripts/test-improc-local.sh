@@ -64,6 +64,44 @@ check_image() {
 
 check_image improc ""
 
+# IRAF the way a CANFAR user meets it: a uid with no passwd entry, HOME on a
+# mounted volume (like /arc/home), a scratch volume where the profile points
+# TMPDIR at a folder nobody created yet, and a login shell.
+check_iraf() {
+    local name="$1"
+    local image="${REGISTRY}/${OWNER}/${name}:${TAG}"
+    echo "Testing IRAF in ${image}"
+    docker run --rm --entrypoint bash -u 54321:54321 \
+        -e HOME=/arc/home/tester -e USER=tester \
+        --tmpfs /arc/home/tester:uid=54321,gid=54321 \
+        --tmpfs /scratch:uid=54321,gid=54321 \
+        "${image}" -lc '
+    set -uo pipefail
+    [[ -d "${TMPDIR:-/tmp}" && -w "${TMPDIR:-/tmp}" ]] \
+      || { echo "FAIL: login TMPDIR ${TMPDIR:-} is not a writable dir"; exit 1; }
+    echo "PASS: login TMPDIR ${TMPDIR:-unset}"
+    cd "${HOME}"
+    for c in cl ecl; do
+      out="$(printf "imstat dev\$pix\nlogout\n" | timeout -k 5 120 "${c}" 2>&1)"
+      if grep -aq "dev\\\$pix" <<<"${out}" && ! grep -aqE "ERROR|Fatal|CL dies|PANIC" <<<"${out}"; then
+        echo "PASS: IRAF ${c} (imstat dev\$pix)"
+      else
+        echo "FAIL: IRAF ${c}"; tr -cd "\11\12\40-\176" <<<"${out}" | tail -15; exit 1
+      fi
+    done
+    # A stale TMPDIR (e.g. inherited from another session) must not break the CL.
+    out="$(printf "logout\n" | TMPDIR=/scratch/gone/tmp timeout -k 5 120 cl 2>&1)"
+    if grep -aqE "ERROR|Fatal|CL dies" <<<"${out}"; then
+      echo "FAIL: IRAF cl with a missing TMPDIR"; exit 1
+    fi
+    echo "PASS: IRAF cl with a missing TMPDIR"
+    test -d "${HOME}/.iraf/uparm" && echo "PASS: ~/.iraf/uparm" || { echo "FAIL: ~/.iraf/uparm"; exit 1; }
+    '
+    echo "IRAF smoke passed for ${image}"
+}
+
+check_iraf improc
+
 # improc-studio: studio on improc. Default Jupyter kernel and marimo use the science venv.
 check_image improc-studio "
     test -x /opt/astroai/bin/dsh && echo 'PASS: dsh' || { echo 'FAIL: dsh missing'; missing=\$((missing + 1)); }
@@ -75,5 +113,7 @@ check_image improc-studio "
       *) echo \"FAIL: marimo is \${marimo_bin}\"; missing=\$((missing + 1)) ;;
     esac
 "
+
+check_iraf improc-studio
 
 echo "improc family local smoke passed (improc, improc-studio)"

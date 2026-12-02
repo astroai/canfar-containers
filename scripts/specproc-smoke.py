@@ -28,6 +28,11 @@ MODS = [
     "synthe_py",
     "agama",
     "vice",
+    "torch",
+    "payne_zero_atmosphere",
+    "payne_zero_synthesis",
+    "fitter",
+    "linelist_calibration",
 ]
 
 
@@ -52,7 +57,7 @@ def _check_vice() -> str | None:
 
 
 def _check_innterpol() -> str | None:
-    """Weights are in the checkout. Running them needs torch, which is not baked."""
+    """Weights are in the checkout (torch comes with Payne Zero)."""
     import pathlib
 
     root = pathlib.Path("/opt/astroai/iNNterpol")
@@ -67,6 +72,23 @@ def _check_innterpol() -> str | None:
     return None
 
 
+def _check_payne_zero() -> str | None:
+    """Initializers load on CPU; the catalogs are the mount (a link here)."""
+    import pathlib
+
+    root = pathlib.Path("/opt/astroai/payne-zero/source_data_files")
+    link = root / "source_catalogs"
+    if not link.is_symlink() or str(link.readlink()) != "/specproc-data/payne-zero/source_catalogs":
+        return f"payne-zero: {link} is not the /specproc-data link"
+    try:
+        from payne_zero_atmosphere.direct_abundance import load_direct_abundance_initializer
+
+        load_direct_abundance_initializer(enable_experimental=True, device="cpu")
+    except Exception as exc:
+        return f"payne-zero: {exc.__class__.__name__}: {exc}"
+    return None
+
+
 def main() -> int:
     bad: list[str] = []
     for name in MODS:
@@ -77,7 +99,7 @@ def main() -> int:
     inn = _check_innterpol()
     if inn:
         bad.append(inn)
-    for check in (_check_agama, _check_vice):
+    for check in (_check_agama, _check_vice, _check_payne_zero):
         err = check()
         if err:
             bad.append(err)

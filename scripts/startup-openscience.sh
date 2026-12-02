@@ -12,11 +12,11 @@ export ASTROAI_AGENT_WIZARD_PORT="${ASTROAI_AGENT_WIZARD_PORT:-4792}"
 # Bind :5000 before common-init: walking a large CephFS home can outlast the
 # Skaha liveness probe. Session state (token, flags, logs) lives on scratch.
 _os_user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}"
-if [[ -n "${SCRATCH:-}" && -d "${SCRATCH}" && -w "${SCRATCH}" ]]; then
-    _os_state="${SCRATCH}/.openscience-${_os_user}"
-else
-    _os_state="${TMPDIR:-/tmp}/.openscience-${_os_user}"
-fi
+# An inherited TMPDIR may name a directory that does not exist yet: /tmp last.
+for _os_root in "${SCRATCH:-}" "${TMPDIR:-}" /tmp; do
+    [[ -n "${_os_root}" && -d "${_os_root}" && -w "${_os_root}" ]] && break
+done
+_os_state="${_os_root}/.openscience-${_os_user}"
 export ASTROAI_OPENSCIENCE_STATE="${ASTROAI_OPENSCIENCE_STATE:-${_os_state}}"
 _os_state="${ASTROAI_OPENSCIENCE_STATE}"
 mkdir -p "${_os_state}"
@@ -30,8 +30,6 @@ PROXY_PID=$!
 echo "[astroai-boot] openscience-proxy :${ASTROAI_PUBLIC_PORT} pre-init (pid=${PROXY_PID})" >&2
 
 source /cadc/common-init.sh
-# shellcheck disable=SC1091
-source /opt/astroai/lib/skaha-proxy.sh
 
 export PATH="/opt/canfar/bin:/opt/astroai/bin:${PATH}"
 # Projects are opened from the UI; start where persistent files live.
@@ -43,7 +41,9 @@ cleanup() {
     kill "${PROXY_PID:-}" "${WIZARD_PID:-}" "${OPENSCIENCE_PID:-}" 2>/dev/null || true
     wait "${PROXY_PID:-}" "${WIZARD_PID:-}" "${OPENSCIENCE_PID:-}" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' TERM  # exit runs the EXIT trap once; returning would resume the script
+trap 'exit 130' INT
 
 _LAB_BIN="canfar-lab"
 if ! command -v "${_LAB_BIN}" >/dev/null 2>&1; then
@@ -113,5 +113,5 @@ while true; do
         python3 /opt/astroai/lib/agent-wizard.py >>"${_os_state}/wizard.log" 2>&1 &
         WIZARD_PID=$!
     fi
-    sleep 2
+    sleep 2 & wait $!  # a foreground sleep would delay the TERM trap
 done

@@ -22,6 +22,14 @@ esac
 
 [[ -f /etc/astroai-lab/profile.sh ]] && source /etc/astroai-lab/profile.sh
 
+# `canfar-lab env export --no-ensure` names TMPDIR without creating it, and
+# only contributed-session startups (common-init) create it. Headless jobs and
+# a changed cache root would otherwise get a TMPDIR that does not exist, which
+# breaks mktemp, pip and IRAF (tmp$ comes from TMPDIR). One mkdir, no walk.
+if [[ -n "${TMPDIR:-}" ]] && ! { mkdir -p "${TMPDIR}" 2>/dev/null && [[ -w "${TMPDIR}" ]]; }; then
+    export TMPDIR=/tmp
+fi
+
 # Team + user CLI installs (CANFAR_LAB_BIN_DIR) ahead of platform paths.
 if [[ -n "${CANFAR_LAB_PATH_PREFIX:-}" ]]; then
     IFS=':' read -ra _canfar_lab_path_parts <<< "${CANFAR_LAB_PATH_PREFIX}"
@@ -72,4 +80,5 @@ if [[ -f /opt/astroai/lib/astroai-whats-new.sh ]]; then
     # shellcheck disable=SC1091
     source /opt/astroai/lib/astroai-whats-new.sh
 fi
-
+# Dev builds ("local") have no ray-manager/ray-worker tag on Harbor.
+if [[ "${RAY_IMAGE_TAG:-}" == "local" ]]; then unset RAY_IMAGE_TAG; fi

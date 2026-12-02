@@ -54,8 +54,12 @@ RUN curl -LsSf https://astral.sh/uv/install.sh \
         aarch64) MAMBA_ARCH=linux-aarch64 ;; \
         *) echo "unsupported arch: ${ARCH}" >&2; exit 1 ;; \
        esac \
-    && curl -Ls "https://micro.mamba.pm/api/micromamba/${MAMBA_ARCH}/latest" \
-        | tar -xvj -C /usr/local/bin --strip-components=1 bin/micromamba \
+    # micromamba from its GitHub release (micro.mamba.pm is flaky: HTTP 500s),
+    # checked against the .sha256 published with the same release.
+    && mm_url="https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-${MAMBA_ARCH}" \
+    && curl -fsSL --retry 3 -o /usr/local/bin/micromamba "${mm_url}" \
+    && echo "$(curl -fsSL --retry 3 "${mm_url}.sha256" | cut -d' ' -f1)  /usr/local/bin/micromamba" | sha256sum -c - \
+    && chmod 755 /usr/local/bin/micromamba \
     && ln -sf micromamba /usr/local/bin/mamba \
     && uv --version \
     && pixi --version \

@@ -75,7 +75,9 @@ cleanup() {
     kill "${PROXY_PID:-}" "${MARIMO_PID:-}" 2>/dev/null || true
     wait "${PROXY_PID:-}" "${MARIMO_PID:-}" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' TERM  # exit runs the EXIT trap once; returning would resume the script
+trap 'exit 130' INT
 
 # Bind :5000 immediately so Skaha/healthcheck do not race the marimo wait loop.
 # Kernel traffic (WebSocket /ws) is spliced by the proxy.

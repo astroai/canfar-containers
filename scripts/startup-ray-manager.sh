@@ -48,7 +48,8 @@ fi
 export CANFAR_RAY_JOBS_ADDRESS="${CANFAR_RAY_JOBS_ADDRESS:-http://127.0.0.1:8265}"
 # shellcheck disable=SC1091
 source /opt/astroai/lib/ray-version.sh
-export RAY_VERSION_EXPECTED="$(ray_version_expected)"
+RAY_VERSION_EXPECTED="$(ray_version_expected)"
+export RAY_VERSION_EXPECTED
 export RAY_HEAD_PORT="${RAY_HEAD_PORT:-6379}"
 export RAY_IMAGE_TAG="${RAY_IMAGE_TAG:-${BUILD_TAG:-${TAG:-local}}}"
 export RAY_NODE_IP_ADDRESS="${RAY_NODE_IP_ADDRESS:-$(hostname -i | awk '{print $1}')}"

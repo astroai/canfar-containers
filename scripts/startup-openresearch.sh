@@ -5,8 +5,6 @@
 
 export ASTROAI_SESSION_KIND="${ASTROAI_SESSION_KIND:-openresearch}"
 source /cadc/common-init.sh
-# shellcheck disable=SC1091
-source /opt/astroai/lib/skaha-proxy.sh
 
 export ORX_NO_UPDATE_CHECK=1
 export PATH="/opt/canfar/bin:/opt/astroai/bin:${PATH}"
@@ -16,8 +14,10 @@ mkdir -p "${XDG_DATA_HOME:-${HOME}/.local/share}/openresearch" \
     "${XDG_CONFIG_HOME:-${HOME}/.config}/openresearch" \
     "${XDG_CACHE_HOME:-${SCRATCH:-/tmp}}/openresearch"
 
-# Best-effort: default OpenResearch compute to CANFAR batch (Ray under the hood).
-python3 /opt/astroai/lib/orx-wire-compute.py >/dev/null 2>&1 || true
+# Best-effort: default OpenResearch compute to CANFAR batch (Ray under the hood),
+# then keep following clusters started later (orx reads only its own ray.json).
+python3 /opt/astroai/lib/orx-wire-compute.py --watch >/dev/null 2>&1 &
+WIRE_PID=$!
 
 # Best-effort: drop OpenResearch skills after core agent setup (avoid lock races).
 if command -v orx >/dev/null 2>&1; then
@@ -26,7 +26,7 @@ if command -v orx >/dev/null 2>&1; then
         _state="${HOME}/.canfar/lab"
         # Wait until bg setup finished: pending cleared and (stamp|failed) present,
         # or timeout. Then wait out any remaining lock.
-        for _ in $(seq 1 180); do
+        for _i in $(seq 1 180); do
             if [[ ! -f "${_state}/agent-setup-pending" ]] \
                 && { [[ -f "${_state}/agent-setup-stamp" ]] || [[ -f "${_state}/agent-setup-failed" ]]; }; then
                 break
@@ -34,7 +34,7 @@ if command -v orx >/dev/null 2>&1; then
             # No auto-setup this session (pending never created) — don't wait forever.
             if [[ ! -f "${_state}/agent-setup-pending" ]] \
                 && [[ ! -f "${_state}/agent-setup.lock" ]] \
-                && [[ "${_}" -gt 5 ]]; then
+                && (( _i > 5 )); then
                 break
             fi
             sleep 1
@@ -78,10 +78,12 @@ ORX_PID=$!
 cleanup() {
     local rc=$?
     astroai_boot_log "session:exit rc=${rc}"
-    kill "${PROXY_PID:-}" "${WIZARD_PID:-}" "${GHOSTTY_PID:-}" "${ORX_PID}" 2>/dev/null || true
-    wait "${PROXY_PID:-}" "${WIZARD_PID:-}" "${GHOSTTY_PID:-}" "${ORX_PID}" 2>/dev/null || true
+    kill "${PROXY_PID:-}" "${WIZARD_PID:-}" "${GHOSTTY_PID:-}" "${WIRE_PID:-}" "${ORX_PID}" 2>/dev/null || true
+    wait "${PROXY_PID:-}" "${WIZARD_PID:-}" "${GHOSTTY_PID:-}" "${WIRE_PID:-}" "${ORX_PID}" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' TERM  # exit runs the EXIT trap once; returning would resume the script
+trap 'exit 130' INT
 
 # Wait until orx is accepting connections.
 _orx_ready=0

@@ -30,7 +30,7 @@ Welcome. Marimo notebooks are plain **`.py` files** — easy to git and review.
 ### Terminal (right here)
 
 Built-in shell: press **Ctrl + backtick**, or open the footer **Developer**
-panel (**Ctrl/Cmd-J**) → **Terminal**. Use it for `canfar-lab clone`, `pixi install`,
+panel (**Ctrl/Cmd-J**) → **Terminal**. Use it for `canfar lab clone`, `pixi install`,
 `canfar login`, `git`, … A separate **terminal** session also works if you prefer.
 
 ### Coming from Jupyter?
@@ -50,7 +50,7 @@ panel (**Ctrl/Cmd-J**) → **Terminal**. Use it for `canfar-lab clone`, `pixi in
 
 ### Open an existing project
 
-1. In the **terminal** (Ctrl + backtick): `canfar-lab init mylab` or `canfar-lab clone owner/repo`
+1. In the **terminal** (Ctrl + backtick): `canfar lab init mylab` or `canfar lab clone owner/repo`
    (projects land under `$WORK`).
 2. Activate that project's env with **Project environment** below (or
    `from canfar_marimo import use_project; use_project("…")`).
@@ -71,14 +71,26 @@ def _(mo):
     import json
     import os
     import pathlib
+    import shutil
     import subprocess
+
+    def _lab_argv(*args: str) -> list[str]:
+        for name in ("canfar-lab",):
+            if shutil.which(name):
+                return [name, *args]
+        image = pathlib.Path("/opt/canfar/bin")
+        for name in ("canfar-lab",):
+            path = image / name
+            if path.is_file():
+                return [str(path), *args]
+        return ["canfar-lab", *args]
 
     notes: list[str] = []
 
     # Apply scratch-backed caches even if the session missed profile hooks.
     try:
-        out = subprocess.check_output(["canfar-lab", "env", "export"], text=True)
-        for line in out.splitlines():
+        _out = subprocess.check_output(_lab_argv("env", "export"), text=True)
+        for line in _out.splitlines():
             if line.startswith("export ") and "=" in line:
                 body = line[len("export ") :]
                 k, _, v = body.partition("=")
@@ -96,13 +108,13 @@ def _(mo):
         f"- **home** (keep tiny): `{pathlib.Path.home()}`",
         f"- **XDG_CACHE_HOME**: `{os.environ.get('XDG_CACHE_HOME', '(unset)')}`",
         f"- **OpenRouter key**: "
-        f"{'set (`OPENROUTER_API_KEY` / `~/.canfar/lab/.env`)' if os.environ.get('OPENROUTER_API_KEY') or (pathlib.Path.home() / '.canfar' / 'lab' / '.env').is_file() else 'missing — once: `export OPENROUTER_API_KEY=…` then `canfar-lab agent setup marimo`'}",
+        f"{'set (`OPENROUTER_API_KEY` / `~/.canfar/lab/.env`)' if os.environ.get('OPENROUTER_API_KEY') or (pathlib.Path.home() / '.canfar' / 'lab' / '.env').is_file() else 'missing — once: `export OPENROUTER_API_KEY=…` then `canfar lab agent setup marimo`'}",
     ]
 
     # Banner JSON shows session paths and save count.
     try:
         proc = subprocess.run(
-            ["canfar-lab", "--json"],
+            _lab_argv("--json"),
             check=False,
             capture_output=True,
             text=True,
@@ -133,7 +145,7 @@ def _(mo):
     else:
         lines.append(
             "- **projects**: none detected under work yet — "
-            "`canfar-lab init mylab` or `canfar-lab clone owner/repo` in the terminal (Ctrl + backtick)"
+            "`canfar lab init mylab` or `canfar lab clone owner/repo` in the terminal (Ctrl + backtick)"
         )
 
     if notes:
@@ -167,27 +179,28 @@ def _(mo):
         pe = project_env_controls()
         pe_picker = pe.picker
         pe_btn = pe.btn
-        pe.panel
+        _view = pe.panel
     except ImportError:
         pe = None
         pe_picker = None
         pe_btn = None
-        mo.md(
+        _view = mo.md(
             "`canfar_marimo` missing (expected in the Docker image). "
             "In the terminal: `cd $WORK/<project> && pixi shell` then restart marimo, "
             "or `from canfar_marimo import use_project` once the image is current."
         )
+    _view
     return (pe, pe_picker, pe_btn)
 
 
 @app.cell(hide_code=True)
 def _(mo, pe, pe_btn, pe_picker):
     if pe is None or pe_btn is None or pe_picker is None:
-        out = mo.md("")
+        _out = mo.md("")
     else:
         _ = (pe_picker.value, pe_btn.value)
-        out = pe.result_md()
-    out
+        _out = pe.result_md()
+    _out
     return
 
 
@@ -199,23 +212,24 @@ def _(mo):
         pi = package_install_controls()
         pi_pkg = pi.pkg
         pi_btn = pi.btn
-        pi.panel
+        _view = pi.panel
     except ImportError:
         pi = None
         pi_pkg = None
         pi_btn = None
-        mo.md("")
+        _view = mo.md("")
+    _view
     return (pi, pi_pkg, pi_btn)
 
 
 @app.cell(hide_code=True)
 def _(mo, pi, pi_btn, pi_pkg):
     if pi is None or pi_btn is None or pi_pkg is None:
-        out = mo.md("")
+        _out = mo.md("")
     else:
         _ = (pi_pkg.value, pi_btn.value)
-        out = pi.result_md()
-    out
+        _out = pi.result_md()
+    _out
     return
 
 
@@ -226,14 +240,12 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _():
+def _(mo):
     try:
         from canfar_marimo import file_browser  # type: ignore
 
         fb = file_browser()
     except ImportError:
-        import marimo as mo  # type: ignore
-
         fb = mo.ui.file_browser(
             initial_path="/scratch",
             restrict_navigation=False,
@@ -265,11 +277,11 @@ Selected paths from the browser appear here.
 
     paths = fb.value
     if not paths:
-        out = _fb_tips()
+        _out = _fb_tips()
     else:
         selected = "\n".join(f"- `{p}`" for p in paths)
-        out = mo.md(f"**Selected:**\n{selected}")
-    out
+        _out = mo.md(f"**Selected:**\n{selected}")
+    _out
     return
 
 
@@ -300,19 +312,20 @@ def _(mo):
         vos_dest = vc.dest
         vos_list_btn = vc.list_btn
         vos_fetch_btn = vc.fetch_btn
-        vc.panel
+        _view = vc.panel
     except ImportError:
         vc = None
         vos_uri = None
         vos_dest = None
         vos_list_btn = None
         vos_fetch_btn = None
-        mo.md(
+        _view = mo.md(
             """
 `canfar_marimo` is not available (expected inside the Docker image).
 Use `vls` / `vcp` in the terminal for VOSpace access.
 """
         )
+    _view
     return (vc, vos_uri, vos_dest, vos_list_btn, vos_fetch_btn)
 
 
@@ -325,12 +338,12 @@ def _(mo, vc, vos_dest, vos_fetch_btn, vos_list_btn, vos_uri):
         or vos_list_btn is None
         or vos_fetch_btn is None
     ):
-        out = mo.md("")
+        _out = mo.md("")
     else:
         # Touch globals so marimo re-runs this cell on interaction.
         _ = (vos_uri.value, vos_dest.value, vos_list_btn.value, vos_fetch_btn.value)
-        out = vc.result_md()
-    out
+        _out = vc.result_md()
+    _out
     return
 
 
@@ -338,7 +351,7 @@ def _(mo, vc, vos_dest, vos_fetch_btn, vos_list_btn, vos_uri):
 def _(mo):
     mo.md(
         r"""
-### canfar-lab (terminal)
+### canfar lab (terminal)
 
 Read-only checks run in **Session status** above. Mutating work stays in the
 **built-in terminal** (Ctrl + backtick):
@@ -346,16 +359,16 @@ Read-only checks run in **Session status** above. Mutating work stays in the
 **First session / new project**
 
 ```bash
-canfar-lab init mylab              # pixi (recommended)
-canfar-lab init mylab --uv
-canfar-lab clone owner/repo
-canfar-lab clone owner/repo --from-env
+canfar lab init mylab              # pixi (recommended)
+canfar lab init mylab --uv
+canfar lab clone owner/repo
+canfar lab clone owner/repo --from-env
 ```
 
 **Persist before logout**
 
 ```bash
-canfar-lab save
+canfar lab save
 # copy results to /arc/projects or vos: with canfar data / vcp
 ```
 
@@ -364,12 +377,12 @@ canfar-lab save
 ```bash
 # once per user — stores key in ~/.canfar/lab/.env for marimo + agents
 export OPENROUTER_API_KEY=sk-or-v1-…
-canfar agent setup             # seeds marimo AI + agent configs
-canfar agent install kilo      # or goose, claude, opencode, codex, qoder
-canfar agent update
+canfar lab agent setup             # seeds marimo AI + agent configs
+canfar lab agent install kilo      # or goose, claude, opencode, codex, qoder
+canfar lab agent update
 ```
 
-Full reference: `canfar-lab help` · [astroai docs](https://github.com/astroai/canfar-lab)
+Full reference: `canfar lab --help` · [canfar-lab docs](https://github.com/astroai/canfar-lab)
 """
     )
     return
@@ -382,10 +395,10 @@ def _(mo):
 ### Marimo AI Assistant
 
 Toolbar **AI** (or Cmd/Ctrl+Shift+E to refactor the current cell). Uses
-**OpenRouter**, same key as `astroai` agents (`~/.canfar/lab/.env` →
+**OpenRouter**, same key as the Terminal agents (`~/.canfar/lab/.env` →
 `OPENROUTER_API_KEY`). You should not need to paste the key again into marimo.
 
-1. Once: `export OPENROUTER_API_KEY=…` then `canfar agent setup` (or `… marimo`).
+1. Once: `export OPENROUTER_API_KEY=…` then `canfar lab agent setup` (or `… marimo`).
 2. Open the AI sidebar; chat, agent mode, or generate cells from a prompt.
 3. Pass in-memory values with `@variable_name`. Models: `~/.marimo.toml`.
 """
@@ -399,7 +412,7 @@ def _(mo):
         r"""
 ## Next steps
 
-- Install packages into a **project** (`canfar-lab init mylab`), not `$HOME`.
+- Install packages into a **project** (`canfar lab init mylab`), not `$HOME`.
 - Activate that env with **Project environment** above.
 - Or use a short-lived venv under `/scratch` if you must.
 """

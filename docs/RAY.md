@@ -14,7 +14,7 @@ flowchart TB
   Pref --> W2[ray-worker]
   Mgr --> Dash["/dashboard/ → Ray Dashboard :8265"]
   Mgr --> Jobs["CANFAR_RAY_JOBS_ADDRESS → Jobs API"]
-  Jobs --> Run["canfar-lab run"]
+  Jobs --> Run["canfar lab run"]
 ```
 
 ## Prefer
@@ -22,8 +22,8 @@ flowchart TB
 | Path | Why |
 |------|-----|
 | AstroAI hub → **Start batch compute** | Autoscaling manager + OpenResearch wire |
-| **`canfar-lab cluster start`** | Same from a terminal (always autoscaling) |
-| **`canfar-lab run train.py`** | Runs a program on that cluster and waits |
+| **`canfar lab cluster start`** | Same from a terminal (always autoscaling) |
+| **`canfar lab run train.py`** | Runs a program on that cluster and waits |
 | Ray Dashboard at `connectURL/dashboard/` | Watch jobs, nodes, logs. Not the submit command. |
 | Manager control panel at `/` | Auth, network check, fallback create/stop |
 | One `ray-worker` image | Request `gpus=N` per worker; CPU and GPU share the image |
@@ -40,10 +40,10 @@ every node. Persist cluster state under `/arc/home/<user>/` or
 |-------|------------|--------|--------|
 | `ray-manager` | Contributed | Register — users launch this | Fat `base` (compilers + shell tools) |
 | `ray-worker` | Headless | Manager launches workers | Slim `ray-base` (python bake stage) |
-| `ray-base` | Build-only | — | Minimal apt + `astroai` + Ray |
+| `ray-base` | Build-only | — | Minimal apt + `canfar-lab` + Ray |
 
 Workers join with the image Ray venv. Env snapshots stay on `/arc`
-(`canfar-lab save` / `resume` in an interactive session). `/scratch` is
+(`canfar lab save` / `resume` in an interactive session). `/scratch` is
 **per-pod** — not shared with the manager or other sessions; put shared data
 on `/arc`.
 
@@ -138,13 +138,26 @@ the hood). Preferred path:
 # Then in OpenResearch: run experiments (no --backend needed)
 ```
 
-Manual (override discovery):
+A cluster started later from the session (`canfar lab cluster start`, or an
+agent's `cluster_start` MCP tool) is picked up too: startup keeps
+`orx-wire-compute.py --watch` running, which copies the persisted manager
+connect URL into OpenResearch's `~/.config/openresearch/ray.json`.
+
+Manual (override discovery). orx reads `ray.json`, then
+`ASTROAI_RAY_JOBS_ADDRESS`, then `RAY_DASHBOARD_URL` (not
+`CANFAR_RAY_JOBS_ADDRESS`):
 
 ```bash
-export CANFAR_RAY_JOBS_ADDRESS=http://127.0.0.1:8265   # on the manager
-# or connectURL/dashboard from another session
+export ASTROAI_RAY_JOBS_ADDRESS=http://127.0.0.1:8265   # on the manager
+# or <connectURL>dashboard from another session
 orx exp run <expId> --backend ray
 ```
+
+Every session image (base and everything built on it) ships the Ray Jobs client (same pin as the
+cluster) in `/opt/canfar`, so the agent's `job_*` MCP tools and `canfar lab
+run|jobs` work from any session. Clusters they start use
+`ray-manager`/`ray-worker` at the session image's tag (`RAY_IMAGE_TAG`, baked
+at build; a `local` build falls back to `latest`).
 
 CANFAR session create/join stays in the AstroAI hub (`/astroai-agents/`) or
 ray-manager — not in upstream OpenResearch’s Compute list.
@@ -158,8 +171,8 @@ Usual path: autoscaling. One click or one command, then a job with `--cpus`.
 ```bash
 # AstroAI hub → Start batch compute
 # or:
-canfar-lab cluster start
-canfar-lab run train.py --cpus 2   # discovers the Running manager automatically
+canfar lab cluster start
+canfar lab run train.py --cpus 2   # discovers the Running manager automatically
 ```
 
 `cluster start` writes `~/.config/canfar/lab/ray-manager.env` and creates the
@@ -190,7 +203,7 @@ sequenceDiagram
 
 1. **Run network preflight**
 2. **Create cluster** — worker count, CPU/RAM, GPUs per worker, `min_joined`, partial-start policy
-3. **Use Ray** — Dashboard, `ray.init(address="auto")`, or `canfar-lab run train.py --cpus 2 --memory 8GiB`
+3. **Use Ray** — Dashboard, `ray.init(address="auto")`, or `canfar lab run train.py --cpus 2 --memory 8GiB`
 4. **Stop cluster** — destroys worker sessions
 
 Partial-start policies: `accept_partial`, `fail_and_cleanup`, `continue_waiting`.
@@ -212,7 +225,7 @@ CPUs. The manager head starts with
 Turn it on with the hub button or:
 
 ```bash
-canfar-lab cluster start
+canfar lab cluster start
 ```
 
 That writes `~/.config/canfar/lab/ray-manager.env` (Skaha rejects `-e` on
@@ -255,5 +268,5 @@ examples/ray/                Container smokes
 
 - [USAGE.md](USAGE.md) — general sessions
 - [OPERATORS.md](OPERATORS.md) — publish and platform notes
-- [astroai-lab](https://github.com/astroai/canfar-lab) — `canfar-lab cluster start` + `run` (not `ray job submit`)
+- [astroai-lab](https://github.com/astroai/canfar-lab) — `canfar lab cluster start` + `run` (not `ray job submit`)
 - Starter notebook in-image: `/opt/astroai/notebooks/ray_train.ipynb`

@@ -4,4 +4,4 @@
 # Pin the Ray package only (not a full transitive lock). Bump deliberately and
 # rebuild both images together: make build-ray. Image Python is PYTHON_VERSION
 # (default 3.13) from the shared python bake stage.
-ray[default]==2.60.0
+ray[default]==2.60.1

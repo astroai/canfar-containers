@@ -277,6 +277,17 @@ RUN bash /tmp/build-sourcextractor.sh \
     && rm -f /tmp/build-sourcextractor.sh
 COPY dockerfiles/improc/sourcextractor-wrapper.sh /usr/local/bin/sourcextractor++
 
+# IRAF: Debian ships only /usr/bin/irafcl, which maps tmp$ to $TMPDIR and dies
+# when that directory is missing. The shim makes tmp$ writable and adds the
+# cl / ecl / vocl names (irafcl picks the binary from the name it is run as).
+COPY dockerfiles/improc/iraf-cl.sh /usr/local/bin/irafcl
+RUN chmod 755 /usr/local/bin/irafcl \
+    && mkdir -p /usr/lib/iraf/shim \
+    && for n in cl ecl vocl irafcl; do \
+         ln -sf /usr/bin/irafcl "/usr/lib/iraf/shim/${n}"; \
+         [[ "${n}" == irafcl ]] || ln -sf irafcl "/usr/local/bin/${n}"; \
+       done
+
 COPY scripts/improc-profile.sh /etc/profile.d/improc.sh
 COPY docs/USAGE.md /opt/astroai/USAGE.md
 RUN chmod 755 /usr/local/bin/sourcextractor++ \
@@ -307,6 +318,11 @@ RUN set -euo pipefail; \
       || { echo "MISSING: sourcextractor" >&2; exit 1; }; \
     test ! -e /opt/astroai/conda; \
     sky -v >/dev/null; \
+    for c in cl ecl; do \
+      out="$(cd /tmp && printf 'imstat dev$pix\nlogout\n' | env -u TERM HOME=/tmp/iraf-home TMPDIR=/tmp/no-such-dir timeout -k 5 60 "$c" 2>&1)"; \
+      if ! grep -aq 'dev\$pix' <<<"$out" || grep -aqE 'ERROR|Fatal|CL dies' <<<"$out"; then echo "IRAF $c failed:" >&2; echo "$out" >&2; exit 1; fi; \
+    done; \
+    rm -rf /tmp/iraf-home /tmp/no-such-dir; \
     timeout 180 sourcextractor++ --version >/dev/null; \
     /opt/astroai/venv/improc/bin/python /opt/astroai/check-improc-python.py; \
     /opt/astroai/venv/improc/bin/python -c "import ccdproc, photutils, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, astropy_healpix, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__"; \

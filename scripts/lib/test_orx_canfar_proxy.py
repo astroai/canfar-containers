@@ -141,3 +141,11 @@ if __name__ == "__main__":
     test_injects_tanstack_basepath()
     test_html_cache_busts_assets()
     print("ok")
+
+
+def test_rewrite_prefixes_update_overlay_script() -> None:
+    # ui/index.html loads /update-overlay.js from ui/public before first paint.
+    proxy.PREFIX = "/session/contrib/abc"
+    html = b'<html><body><script src="/update-overlay.js"></script></body></html>'
+    out = proxy.rewrite_body(html, "text/html")
+    assert b'src="/session/contrib/abc/update-overlay.js?astroai_bp=1"' in out
