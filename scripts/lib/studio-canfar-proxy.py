@@ -544,6 +544,91 @@ TABS_JS = r"""(function () {
       if (document.visibilityState === "visible") { clearTimeout(timer); poll(); }
     });
   });
+
+  // Session tabs (canfar lab save/resume): remember which tabs this session
+  // opened and the file each shows, post them to Settings, and after a resume
+  // reopen the saved active tab once. Best effort: Settings may be down.
+  var lab = cfg.tabs.filter(function (t) { return t.id === "lab"; })[0];
+  if (!lab) return;
+  var api = lab.href + "api/session/tabs";
+  var hrefOf = {};
+  cfg.tabs.forEach(function (t) { hrefOf[t.id] = t.href; });
+  var KEY = "astroai-tabs:" + lab.href, DONE = "astroai-tabs-resumed:" + lab.href;
+  function store(k, v) {
+    try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }
+    catch (e) { return null; }
+  }
+  function currentFile() {
+    var p = decodeURIComponent(location.pathname), q = new URLSearchParams(location.search);
+    if (cfg.active === "jupyter") {
+      var m = p.match(/\/lab\/(?:workspaces\/[^/]+\/)?tree\/(.+)$/);
+      return m ? m[1] : "";
+    }
+    if (cfg.active === "marimo") return q.get("file") || "";
+    if (cfg.active === "vscode") return q.get("folder") || q.get("workspace") || "";
+    return "";
+  }
+  function fileHref(id, file) {
+    var h = hrefOf[id];
+    if (!h || !file) return h;
+    if (id === "jupyter") return h + "lab/tree/" + file.split("/").map(encodeURIComponent).join("/");
+    if (id === "marimo") return h + "?file=" + encodeURIComponent(file);
+    if (id === "vscode") return h + "?folder=" + encodeURIComponent(file);
+    return h;
+  }
+  var state;
+  try { state = JSON.parse(store(KEY) || "{}"); } catch (e) { state = {}; }
+  state.tabs = state.tabs || {};
+  var postTimer = null;
+  function post() {
+    clearTimeout(postTimer);
+    postTimer = setTimeout(function () {
+      var tabs = Object.keys(state.tabs).filter(function (id) { return hrefOf[id]; })
+        .map(function (id) { return { id: id, files: state.tabs[id].slice(-200) }; });
+      if (!tabs.length) return;
+      fetch(api, {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Canfar-Lab": "1" },
+        body: JSON.stringify({ tabs: tabs, active: hrefOf[state.active] ? state.active : tabs[0].id }),
+      }).catch(function () {});
+    }, 1500);
+  }
+  function record() {
+    var files = state.tabs[cfg.active] || (state.tabs[cfg.active] = []);
+    var f = currentFile();
+    if (f) {
+      var i = files.indexOf(f);
+      if (i >= 0) files.splice(i, 1);
+      files.push(f);
+    }
+    state.active = cfg.active;
+    store(KEY, JSON.stringify(state));
+    post();
+  }
+  function track() {
+    record();
+    // SPAs (JupyterLab, marimo) change the open file without a page load.
+    var last = location.href;
+    setInterval(function () {
+      if (location.href !== last) { last = location.href; record(); }
+    }, 3000);
+  }
+  if (store(DONE)) { track(); return; }
+  fetch(api, { credentials: "same-origin", headers: { Accept: "application/json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) {
+      if (!d || String(d.source || "").indexOf("snapshot:") !== 0) { track(); return; }
+      store(DONE, "1");
+      var saved = {};
+      (d.tabs || []).forEach(function (t) { if (hrefOf[t.id]) saved[t.id] = (t.files || []).slice(); });
+      state = { tabs: saved, active: hrefOf[d.active] ? d.active : cfg.active };
+      store(KEY, JSON.stringify(state));
+      var files = saved[state.active] || [];
+      var target = fileHref(state.active, files[files.length - 1]);
+      if (state.active !== cfg.active && target) { location.assign(target); return; }
+      track();
+    })
+    .catch(function () { track(); });
 })();
 """
 
@@ -732,7 +817,7 @@ def studio_status() -> dict[str, Any]:
     }
     return {
         "status": "ready" if any(s["up"] for s in services.values()) else "starting",
-        "image": "dsh",
+        "image": "studio",
         "session_id": SESSION_ID or None,
         "prefix": PREFIX or None,
         "services": services,

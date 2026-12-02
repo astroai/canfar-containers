@@ -16,15 +16,17 @@ ARG OWNER=astroai
 ARG BASE_NAME=base
 ARG TAG=local
 # One pnpm for the image and every user (dsh plugin installs).
-ARG PNPM_VERSION=12.6.0
+ARG PNPM_VERSION=12.25.1
+# Node 25+ no longer bundles corepack; install it next to npm.
+ARG COREPACK_VERSION=0.36.0
 # dsh is not pinned: every build takes the newest release (highest semver across
-# npm dist-tags). `make build-dsh` resolves it first and passes the exact
+# npm dist-tags). `make build-studio` resolves it first and passes the exact
 # version, so the layer cache is reused only while that is still the newest.
-# Pass a version to build an older one: DSH_VERSION=0.2.1-rc.3 make build-dsh.
+# Pass a version to build an older one: DSH_VERSION=0.2.1-rc.3 make build-studio.
 ARG DSH_VERSION=newest
 ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
 ARG NODE_PTY_VERSION=1.1.0
-ARG WS_VERSION=8.21.3
+ARG WS_VERSION=8.23.1
 
 # Optional canfar-lab wheel(s) newer than PyPI. make passes ../canfar-lab/dist
 # when it holds a wheel (CANFAR_LAB_DIST); by hand:
@@ -36,6 +38,7 @@ FROM ${REGISTRY}/${OWNER}/${BASE_NAME}:${TAG}
 
 ARG BASE_NAME
 ARG PNPM_VERSION
+ARG COREPACK_VERSION
 ARG DSH_VERSION
 ARG GHOSTTY_WEB_VERSION
 ARG NODE_PTY_VERSION
@@ -53,14 +56,23 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV COREPACK_HOME=/opt/corepack \
     COREPACK_DEFAULT_TO_LATEST=0 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# npm 11.21+ (Node 26) skips dependency install scripts unless allow-listed.
+# The native modules load from prebuilds either way today; the allow-list keeps
+# their install steps running, and the check below fails the build when one
+# stops loading (node-pty must spawn; the others only when dsh still ships them).
+ARG DSH_ALLOW_SCRIPTS=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs
+ARG NATIVE_CHECK_JS='for (const m of ["koffi", "protobufjs", "@deepseek-ai/dsh-subprocess-local"]) { try { require.resolve(m); } catch { continue; } require(m); } const p = require(process.env.PTY_MODULE || "node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}); const t = setTimeout(() => { console.error("pty spawn timed out"); process.exit(1); }, 10000); p.onExit((e) => { clearTimeout(t); console.log("native modules ok"); process.exit(e.exitCode); });'
 COPY scripts/dsh-newest.sh /tmp/dsh-newest.sh
 RUN version="${DSH_VERSION}" \
     && if [ -z "${version}" ] || [ "${version}" = newest ]; then version="$(bash /tmp/dsh-newest.sh)"; fi \
     && echo "dsh ${version}" \
-    && npm install -g --prefix /opt/astroai "@deepseek-ai/dsh@${version}" \
+    && npm install -g --prefix /opt/astroai --allow-scripts="${DSH_ALLOW_SCRIPTS}" \
+        "@deepseek-ai/dsh@${version}" \
     && /opt/astroai/bin/dsh --version | grep -F -- "${version}" \
+    && (cd /opt/astroai/lib/node_modules/@deepseek-ai/dsh && node -e "${NATIVE_CHECK_JS}") \
     && printf '%s\n' "${version}" >/opt/astroai/studio-version \
     && rm -f /tmp/dsh-newest.sh \
+    && npm install -g "corepack@${COREPACK_VERSION}" \
     && corepack enable \
     && corepack prepare "pnpm@${PNPM_VERSION}" --activate \
     && chmod -R a+rX "${COREPACK_HOME}" \
@@ -75,6 +87,24 @@ RUN bash /tmp/patch-dsh-skip-deepseek-onboarding.sh /opt/astroai \
 # The dsh plugins this image adds (CANFAR brand, opencode-session) ship inside
 # canfar-lab; `studio --prepare` installs them into the profile at boot without
 # a network fetch.
+
+# 1b. llama.cpp's CPU server for the opt-in local Chat model (`canfar lab model`).
+#     Only the binary ships here; the weights are staged on /arc and copied to
+#     scratch when a user opts in. The ubuntu-x64 build picks the best CPU
+#     kernel at run time (libggml-cpu-*.so); RUNPATH=$ORIGIN, so a symlink works.
+#     Bump LLAMA_CPP_BUILD + LLAMA_CPP_SHA256 together.
+ARG LLAMA_CPP_BUILD=b12909
+ARG LLAMA_CPP_SHA256=ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
+RUN curl -fsSL --retry 3 -o /tmp/llama.tgz \
+      "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_BUILD}/llama-${LLAMA_CPP_BUILD}-bin-ubuntu-x64.tar.gz" \
+    && echo "${LLAMA_CPP_SHA256}  /tmp/llama.tgz" | sha256sum -c - \
+    && mkdir -p /opt/astroai/llama \
+    && tar -xzf /tmp/llama.tgz -C /opt/astroai/llama --strip-components=1 \
+    && find /opt/astroai/llama -maxdepth 1 -type f ! -name 'lib*' ! -name llama-server ! -name LICENSE -delete \
+    && chmod -R a+rX /opt/astroai/llama \
+    && ln -sf /opt/astroai/llama/llama-server /opt/astroai/bin/llama-server \
+    && /opt/astroai/bin/llama-server --version 2>&1 | grep -q "build ${LLAMA_CPP_BUILD#b}" \
+    && rm -f /tmp/llama.tgz
 
 # 2. Terminal tab: ghostty-web over a persistent tmux session (tmux from base).
 RUN command -v tmux \
@@ -97,6 +127,7 @@ RUN npm install --omit=dev --prefix /opt/ghostty-web \
         "@lydell/node-pty@${NODE_PTY_VERSION}" \
         "ws@${WS_VERSION}" \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
+    && (cd /opt/ghostty-web && PTY_MODULE=@lydell/node-pty node -e "${NATIVE_CHECK_JS}") \
     && chmod -R a+rX /opt/ghostty-web \
     && npm cache clean --force
 
@@ -145,7 +176,7 @@ ENV DISABLE_AUTOUPDATER=1 \
     PI_SKIP_VERSION_CHECK=1
 
 # 4. canfar-lab with `canfar lab web` (the Settings tab) and `canfar lab
-#    workspace` (code folder); fails the build when the installed release
+#    config workspace` (code folder); fails the build when the installed release
 #    predates them. Late on purpose: it changes most often. The tab-strip logo
 #    comes from the same package.
 RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
@@ -157,8 +188,8 @@ RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
     fi \
     && /opt/canfar/bin/canfar-lab --version \
     && /opt/canfar/bin/canfar-lab web --help >/dev/null \
-    && /opt/canfar/bin/canfar-lab workspace --help >/dev/null \
-    || { echo "canfar-lab lacks 'web'/'workspace': pass a newer wheel via the canfar-lab-dist context" >&2; exit 1; }
+    && /opt/canfar/bin/canfar-lab config workspace --help >/dev/null \
+    || { echo "canfar-lab lacks 'web'/'config workspace': pass a newer wheel via the canfar-lab-dist context" >&2; exit 1; }
 # Tab-strip logo: the CANFAR mark on a dark tile (opencadc/canfar docs/static/logo.png).
 COPY config/canfar-logo.png /opt/astroai/studio/logo.png
 

@@ -496,6 +496,15 @@ def test_a_tool_that_keeps_failing_says_so_and_offers_retry() -> None:
     assert b"First start" not in data  # it ran before: this is a restart
 
 
+def test_tab_strip_posts_session_tabs_to_settings() -> None:
+    """canfar lab save/resume: the strip posts open tabs with the write header."""
+    js = proxy.TABS_JS
+    assert '"api/session/tabs"' in js
+    assert '"X-Canfar-Lab": "1"' in js
+    assert '"snapshot:"' in js  # reopens a resumed session's tab once
+    assert any(t["id"] == "lab" for t in proxy.TABS)
+
+
 if __name__ == "__main__":
     _serve(FakeDsh, DSH_PORT)
     _serve(FakeLab, LAB_PORT)

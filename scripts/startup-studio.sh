@@ -17,7 +17,8 @@ export ASTROAI_TAB_TITLE="${ASTROAI_TAB_TITLE:-CANFAR Studio}"
 
 # Per-session state on scratch (dies with the session; Settings snapshots carry it to /arc).
 _user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}"
-for _root in "${SCRATCH:-}" /scratch "${TMPDIR:-/tmp}"; do
+# An inherited TMPDIR may name a directory that does not exist yet: /tmp last.
+for _root in "${SCRATCH:-}" /scratch "${TMPDIR:-}" /tmp; do
     [[ -n "${_root}" && -d "${_root}" && -w "${_root}" ]] && break
 done
 _dsh_state="${_root}/.dsh-${_user}"
@@ -91,7 +92,7 @@ _path_vars=(SRCDIR WORK CANFAR_LAB_RUNTIME_ROOT UV_CACHE_DIR PIP_CACHE_DIR NPM_C
 _image_pythonpath="${PYTHONPATH:-}"
 _apply_paths() {
     local code exports
-    code="$(env -u SRCDIR canfar-lab workspace path --ensure 2>>"${_dsh_state}/logs/paths.log")" || code=""
+    code="$(env -u SRCDIR canfar-lab config workspace path --ensure 2>>"${_dsh_state}/logs/paths.log")" || code=""
     [[ -n "${code}" ]] || code="${SCRATCH:-/scratch}/src"
     if ! mkdir -p "${code}" 2>/dev/null; then
         astroai_boot_log "WARN: code folder ${code} is not writable; using ${_root}/src"
@@ -123,6 +124,10 @@ astroai_boot_log "studio: code folder ${SRCDIR}"
 canfar-lab --yes studio --prepare --profile canfar --no-install --no-team \
     >>"${_dsh_state}/logs/studio-prepare.log" 2>&1 \
     || astroai_boot_log "WARN: studio --prepare failed, see ${_dsh_state}/logs/studio-prepare.log"
+
+# Opt-in local Chat model (`canfar lab model use local`): copy the staged weights
+# to scratch and start llama-server on loopback. A no-op unless the user chose it.
+canfar-lab model ensure >>"${_dsh_state}/logs/local-model.log" 2>&1 &
 
 _trust=()
 # shellcheck disable=SC2086  # split the comma list into words
