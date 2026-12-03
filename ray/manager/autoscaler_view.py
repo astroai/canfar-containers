@@ -153,10 +153,10 @@ def _gc_once(canfar: Any, cluster_id: str) -> list[str]:
         from canfar_workload.autoscaler import gc_autoscaler_sessions
     except ImportError:
         return []
+    # Always scope to this cluster. Never retry without cluster_id: that
+    # would collect every cluster's ray-as-* sessions of the user.
     try:
         deleted = gc_autoscaler_sessions(canfar, cluster_id)
-    except TypeError:
-        deleted = gc_autoscaler_sessions(canfar)  # older canfar-lab
     except Exception as exc:  # noqa: BLE001
         logger.warning("autoscaler GC failed: %s", exc)
         return []

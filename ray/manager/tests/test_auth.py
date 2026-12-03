@@ -214,3 +214,21 @@ def test_non_ascii_credentials_are_refused_not_500(token_home: Path) -> None:
     assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: "1.caf\xe9"})
     assert not auth.is_authenticated({}, {auth.RAY_COOKIE: "caf\xe9"})
     assert not auth.check_credentials("caf\xe9")
+
+
+def test_gc_once_never_drops_the_cluster_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    calls: list[tuple] = []
+
+    def gc(ops, cluster=None):  # noqa: ANN001
+        calls.append((ops, cluster))
+        if cluster is not None:
+            raise TypeError("bug inside the provider")
+        return ["every-cluster"]
+
+    mod = types.ModuleType("canfar_workload.autoscaler")
+    mod.gc_autoscaler_sessions = gc
+    monkeypatch.setitem(sys.modules, "canfar_workload.autoscaler", mod)
+    assert autoscaler_view._gc_once("ops", "c1") == []
+    assert calls == [("ops", "c1")]
