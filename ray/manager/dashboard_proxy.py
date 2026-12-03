@@ -205,6 +205,16 @@ async def proxy_dashboard_ws(websocket: WebSocket, path: str = "") -> None:
             _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 task.cancel()
+            if upstream_ws.close_code is not None:
+                # Upstream closed: pass its close code on (returning without a
+                # close frame leaves the browser with 1006, abnormal closure).
+                code = upstream_ws.close_code
+                if code in (1005, 1006, 1015) or not 1000 <= code < 5000:
+                    code = 1011 if code == 1006 else 1000
+                try:
+                    await websocket.close(code=code, reason=upstream_ws.close_reason or "")
+                except Exception:  # noqa: BLE001
+                    pass
     except Exception:  # noqa: BLE001
         try:
             await websocket.close(code=1011)
