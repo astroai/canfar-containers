@@ -189,3 +189,28 @@ def test_app_routes_require_auth(token_home: Path, monkeypatch: pytest.MonkeyPat
     assert cookie and TOKEN not in cookie
     assert "httponly" in good.headers["set-cookie"].lower()
     assert "samesite=strict" in good.headers["set-cookie"].lower()
+
+
+def test_session_cookie_expires_server_side(token_home: Path) -> None:
+    now = time.time()
+    fresh = auth.session_cookie_value(TOKEN, now=now)
+    assert TOKEN not in fresh
+    assert auth.is_authenticated({}, {auth.SESSION_COOKIE: fresh})
+    old = auth.session_cookie_value(TOKEN, now=now - auth.SESSION_TTL_S - 1)
+    assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: old})
+    # A forged far-future expiry does not verify (MAC covers the expiry).
+    exp, _, mac = fresh.partition(".")
+    assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: f"{int(exp) + 10**6}.{mac}"})
+    # Rotating the token invalidates every cookie.
+    (token_home / ".ray" / "auth_token").write_text("rotated\n")
+    auth._cache.clear()
+    assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: fresh})
+
+
+def test_non_ascii_credentials_are_refused_not_500(token_home: Path) -> None:
+    # Servers decode headers as latin-1; compare_digest on non-ASCII str raises.
+    assert not auth.is_authenticated({"authorization": "Bearer caf\xe9"}, {})
+    assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: "caf\xe9"})
+    assert not auth.is_authenticated({}, {auth.SESSION_COOKIE: "1.caf\xe9"})
+    assert not auth.is_authenticated({}, {auth.RAY_COOKIE: "caf\xe9"})
+    assert not auth.check_credentials("caf\xe9")

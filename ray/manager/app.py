@@ -226,7 +226,7 @@ def login(request: Request, token: str = Form(...)) -> Response:
         samesite="strict",
         secure=secure,
         path=public_path("/"),
-        max_age=12 * 3600,
+        max_age=mgr_auth.SESSION_TTL_S,
     )
     return resp
 

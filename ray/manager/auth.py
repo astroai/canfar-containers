@@ -10,8 +10,9 @@ the caller to prove it holds the cluster's Ray token, or a per-manager secret
   (canfar-lab clients send the second one when ``Authorization`` carries a
   CANFAR token for the Skaha proxy);
 * Ray's own ``ray-authentication-token`` cookie;
-* the UI session cookie set by ``POST /login`` (an HMAC of the token, so the
-  token itself is never stored in the browser by us).
+* the UI session cookie set by ``POST /login`` (an expiry plus an HMAC of it
+  keyed by the token, so the token itself is never stored in the browser by
+  us; the server rejects it after ``SESSION_TTL_S`` or a token rotation).
 
 ``RAY_MANAGER_AUTH=off`` disables the check (local tests only). With no token
 and no secret the manager fails closed.
@@ -22,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -29,6 +31,10 @@ SESSION_COOKIE = "astroai-ray-manager"
 RAY_COOKIE = "ray-authentication-token"
 # Paths that never need auth (liveness probes and the login form itself).
 OPEN_PATHS = frozenset({"/healthz", "/readyz", "/login", "/logout"})
+
+# UI session lifetime. The expiry is inside the signed cookie value, so an
+# old or copied cookie stops working on the server, not only in the browser.
+SESSION_TTL_S = 12 * 3600
 
 _cache: dict[str, tuple[float, str]] = {}
 
@@ -84,11 +90,33 @@ def _bearer(value: str | None) -> str:
 def _matches(candidate: str, secrets: list[str]) -> bool:
     if not candidate:
         return False
+    # Compare bytes: compare_digest raises TypeError on non-ASCII str, which a
+    # caller can send in a header or cookie (latin-1 decoded by the server).
     return any(hmac.compare_digest(candidate.encode(), s.encode()) for s in secrets)
 
 
-def session_cookie_value(secret: str) -> str:
-    return hmac.new(secret.encode(), b"astroai-ray-manager-ui", hashlib.sha256).hexdigest()
+def _session_mac(secret: str, expires: int) -> str:
+    msg = f"astroai-ray-manager-ui:{expires}".encode()
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def session_cookie_value(secret: str, *, now: float | None = None) -> str:
+    """``<expiry>.<HMAC(secret, expiry)>``: never the token itself."""
+    expires = int((time.time() if now is None else now) + SESSION_TTL_S)
+    return f"{expires}.{_session_mac(secret, expires)}"
+
+
+def _session_valid(value: str, secrets: list[str], *, now: float | None = None) -> bool:
+    exp_raw, _, mac = (value or "").partition(".")
+    if not exp_raw.isascii() or not exp_raw.isdigit() or not mac:
+        return False
+    expires = int(exp_raw)
+    now = time.time() if now is None else now
+    if expires <= now or expires > now + SESSION_TTL_S + 60:
+        return False
+    return any(
+        hmac.compare_digest(mac.encode(), _session_mac(s, expires).encode()) for s in secrets
+    )
 
 
 def check_credentials(secret: str) -> bool:
@@ -107,10 +135,7 @@ def is_authenticated(headers: Mapping[str, str], cookies: Mapping[str, str]) -> 
             return True
     if _matches(cookies.get(RAY_COOKIE, ""), secrets):
         return True
-    session = cookies.get(SESSION_COOKIE, "")
-    return bool(session) and any(
-        hmac.compare_digest(session, session_cookie_value(s)) for s in secrets
-    )
+    return _session_valid(cookies.get(SESSION_COOKIE, ""), secrets)
 
 
 def upstream_auth_headers() -> dict[str, str]:
