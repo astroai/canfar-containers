@@ -303,6 +303,7 @@ test-ray: build-ray build-base ## Ray image checks + local cluster join + UI
 	./scripts/test-ray-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 	./scripts/test-ray-cluster-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 	./scripts/test-ray-ui-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
+	$(if $(filter 1,$(SMOKE)),,./scripts/test-ray-scenarios-local.sh)
 	./scripts/test-astroai-lab-loop.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 
 test-improc-local: ## verify improc CLIs (build first: make build-improc)
