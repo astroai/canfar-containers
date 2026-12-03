@@ -72,7 +72,7 @@ check "manager app loads" docker run --rm --entrypoint python "${MGR}" -c "impor
 if [[ "${SMOKE}" -eq 0 ]]; then
 check "preflight module" docker run --rm --entrypoint python "${MGR}" -c "
 import inspect
-import astroai_workload.preflight as preflight
+import canfar_workload.preflight as preflight
 src = inspect.getsource(preflight)
 assert 'passed=probe_ok' in src, 'preflight must assign passed from probe_ok'
 "
