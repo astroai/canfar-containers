@@ -23,8 +23,9 @@
 #   RAY_AUTOSCALING_MAX_WORKERS, CORES, RAM_GB, IDLE_TIMEOUT_MINUTES
 #     (defaults: max 2, 2 CPU / 4 GiB flexible, idle 1m for a fast proof)
 #   CANFAR_TEST_PREFIX (default rayas) — every session this test creates is
-#     named <prefix>-*, and autoscaler workers ray-as-<prefix><n>-*; cleanup
-#     only touches those names.
+#     named <prefix>-*, and autoscaler workers ray-as-<prefix><n>-cpu-*;
+#     cleanup deletes only the exact sessions of this run and its workers
+#     (never another run's or the user's other sessions).
 #   CANFAR_ARC_USER — /arc/home user (default: from the proxy cert CN)
 #   VCP (default ~/cadcenv/bin/vcp) — for the cluster config and Ray token
 #   CANFAR_TEST_PERSIST_REGISTRY=1 — opt in to the old bootstrap that writes
@@ -56,6 +57,9 @@ FULL_IMAGE="${REGISTRY}/${OWNER}/ray-manager:${TAG}"
 WORKER_IMAGE="${REGISTRY}/${OWNER}/ray-worker:${TAG}"
 TAG_SAFE="$(printf '%s' "${TAG}" | tr '.:/+' '-' | tr -cd 'a-zA-Z0-9-')"
 SESSION_NAME="${TEST_PREFIX}-mgr-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+# Exact names of every session this run creates; cleanup deletes only these
+# and this run's autoscaler workers (never other runs or the user's jobs).
+RUN_NAMES=("${SESSION_NAME}")
 MANAGER_URL="${RAY_MANAGER_URL:-}"
 SESSION_ID=""
 FAILURES=0
@@ -124,6 +128,7 @@ clear_sticky_autoscaler_env() {
     fi
     local env_path="/arc/home/${user}/.config/canfar/lab/ray-manager.env"
     local bootstrap_name="${TEST_PREFIX}-asoff-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     echo "Clearing leftover ${env_path} (autoscaler off for this run)..."
     local create_out="" bootstrap_id="" status=""
@@ -254,6 +259,7 @@ bootstrap_canfar_registry_on_arc() {
     fi
 
     local bootstrap_name="${TEST_PREFIX}-regcfg-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     local registry_url="${CANFAR_REGISTRY__URL:-https://${REGISTRY}}"
     local create_out="" bootstrap_id="" status=""
@@ -486,7 +492,8 @@ cleanup() {
     restore_cluster_pointer
     rm -rf "${WORK_DIR}"
     # Prune leftover sessions of THIS run only (never the user's other work).
-    canfar ps -a -o json 2>/dev/null | TEST_PREFIX="${TEST_PREFIX}" CLUSTER_NAME="${CLUSTER_NAME}" python3 -c "
+    canfar ps -a -o json 2>/dev/null \
+        | RUN_NAMES="$(printf '%s\n' "${RUN_NAMES[@]}")" CLUSTER_NAME="${CLUSTER_NAME}" python3 -c "
 import json, sys
 raw = sys.stdin.read()
 for m in ('[', '{'):
@@ -500,12 +507,15 @@ except Exception:
     raise SystemExit(0)
 if isinstance(rows, dict):
     rows = [rows]
-import os
-mine = (os.environ['TEST_PREFIX'] + '-', 'ray-as-' + os.environ['CLUSTER_NAME'] + '-')
+import os, re
+names = set(filter(None, os.environ['RUN_NAMES'].splitlines()))
+# Workers of this run's cluster and its one pool (cpu), anchored so cluster
+# 'a' never matches cluster 'a-b'.
+worker = re.compile(r'^ray-as-' + re.escape(os.environ['CLUSTER_NAME']) + r'-cpu-s\d+-\d+(-r\d+)?(-\d+)?$')
 ids = []
 for r in rows:
     name = str(r.get('name') or '')
-    if name.startswith(mine) and r.get('id'):
+    if (name in names or worker.match(name)) and r.get('id'):
         ids.append(r['id'])
 print(' '.join(ids))
 " 2>/dev/null | xargs -r canfar delete --force 2>/dev/null || true
