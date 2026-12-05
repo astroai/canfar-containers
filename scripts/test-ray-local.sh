@@ -13,7 +13,7 @@ TAG="${BUILD_TAG:-local}"
 NETWORK="${RAY_TEST_PREFIX:-}canfar-ray-test-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
-CLUSTER_ID="local-test"
+CLUSTER_ID="localtest"  # a valid cluster name ([a-z][a-z0-9]*), as the manager uses it
 FAILURES=0
 SMOKE=0
 

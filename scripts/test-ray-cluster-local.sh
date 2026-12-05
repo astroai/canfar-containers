@@ -26,7 +26,7 @@ WRK="${REGISTRY}/${OWNER}/ray-worker:${TAG}"
 NETWORK="${RAY_TEST_PREFIX:-}canfar-ray-cluster-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
-CLUSTER_ID="local-cluster"
+CLUSTER_ID="localcluster"  # a valid cluster name ([a-z][a-z0-9]*), as the manager uses it
 
 if [[ "${SMOKE}" -eq 1 ]]; then
     echo "Cluster state + reconcile test"

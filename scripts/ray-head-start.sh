@@ -19,7 +19,12 @@ if [[ -z "${RAY_NODE_IP_ADDRESS:-}" ]]; then
 fi
 export RAY_NODE_IP_ADDRESS
 
-cluster_id="${RAY_CLUSTER_ID:-local}"
+_ray_lib=/opt/astroai/lib/ray-version.sh
+[[ -r "${_ray_lib}" ]] || _ray_lib="${BASH_SOURCE[0]%/*}/lib/ray-version.sh"
+# shellcheck disable=SC1090
+source "${_ray_lib}"
+# Same name canfar-lab gives the autoscaler workers (letters and digits).
+cluster_id="$(ray_safe_cluster_name "${RAY_CLUSTER_ID:-local}")"
 spill_root="${SCRATCH:-/scratch}/ray/${cluster_id}"
 mkdir -p "${spill_root}"
 export RAY_spill_dir="${spill_root}"

@@ -31,7 +31,8 @@ TAG="${BUILD_TAG:-local}"
 NETWORK="${RAY_TEST_PREFIX:-}canfar-ray-scen-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
-CLUSTER_ID="${RAY_TEST_PREFIX:-}scen-$$"
+CLUSTER_ID="${RAY_TEST_PREFIX:-}scen-$$"   # container names
+CLUSTER="scen$$"                           # cluster name: letters and digits, as the manager uses it
 MGR_NAME="${CLUSTER_ID}-mgr"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FAILURES=0
@@ -53,15 +54,15 @@ trap cleanup EXIT
 RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/canfar/bin/python "${WRK}" \
     -c 'import ray; print(ray.__version__)')"
 HOME_IN="/arc/home/testuser"
-STATE_DIR="${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER_ID}"
-mkdir -p "${STATE_DIR}" "${FAKE_SCRATCH}/ray/${CLUSTER_ID}"
+STATE_DIR="${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER}"
+mkdir -p "${STATE_DIR}" "${FAKE_SCRATCH}/ray/${CLUSTER}"
 chmod -R a+rwX "${FAKE_ARC}" "${FAKE_SCRATCH}"
 docker network create "${NETWORK}" >/dev/null
 
 start_manager() {
     docker run -d --name "${MGR_NAME}" --network "${NETWORK}" --shm-size=1g \
         -u "$(id -u):$(id -g)" -e HOME="${HOME_IN}" -e USER=testuser \
-        -e RAY_CLUSTER_ID="${CLUSTER_ID}" -e RAY_VERSION_EXPECTED="${RAY_VERSION_EXPECTED}" \
+        -e RAY_CLUSTER_ID="${CLUSTER}" -e RAY_VERSION_EXPECTED="${RAY_VERSION_EXPECTED}" \
         -e RAY_MANAGER_MODE=headless -e skaha_sessionid=mgr1 \
         -v "${FAKE_ARC}:/arc" -v "${FAKE_SCRATCH}:/scratch" "${MGR}" >/dev/null
 }
@@ -111,11 +112,11 @@ start_worker() {
     docker run -d --name "${name}" --network "${NETWORK}" --shm-size=512m \
         -u "$(id -u):$(id -g)" "${dargs[@]}" \
         -e HOME="${HOME_IN}" -e USER=testuser \
-        -e RAY_CLUSTER_ID="${CLUSTER_ID}" -e RAY_HEAD_IP="${HEAD_IP}" -e RAY_HEAD_PORT=6379 \
+        -e RAY_CLUSTER_ID="${CLUSTER}" -e RAY_HEAD_IP="${HEAD_IP}" -e RAY_HEAD_PORT=6379 \
         -e RAY_VERSION_EXPECTED="${RAY_VERSION_EXPECTED}" \
         -e RAY_WORKER_CPUS=1 -e RAY_WORKER_GPUS=0 \
-        -e RAY_SPILL_DIR="/scratch/ray/${CLUSTER_ID}" \
-        -e RAY_MANAGER_HEARTBEAT_PATH="${HOME_IN}/.canfar/lab/ray/clusters/${CLUSTER_ID}/manager-heartbeat" \
+        -e RAY_SPILL_DIR="/scratch/ray/${CLUSTER}" \
+        -e RAY_MANAGER_HEARTBEAT_PATH="${HOME_IN}/.canfar/lab/ray/clusters/${CLUSTER}/manager-heartbeat" \
         -e RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS=300 \
         -e RAY_AUTH_MODE=token -e RAY_AUTH_TOKEN_PATH="${HOME_IN}/.ray/auth_token" \
         -e RAY_WORKER_RESOURCES=pool_cpu:1000 -e RAY_WORKER_LABELS=astroai.pool:cpu \
@@ -318,7 +319,7 @@ print(f"    head.json: {rec}")
 sys.exit(0 if ok else 1)
 PY
 then pass "head.json: mode headless, pod IP, dashboard port, session id"; else fail "head.json"; fi
-printf '%s\n' "${CLUSTER_ID}" > "${FAKE_ARC}/home/testuser/.canfar/lab/ray/active"
+printf '%s\n' "${CLUSTER}" > "${FAKE_ARC}/home/testuser/.canfar/lab/ray/active"
 STUDIO_NAME="${CLUSTER_ID}-studio"
 CONTAINERS+=("${STUDIO_NAME}")
 # Studio's proxy (stdlib) from this checkout, as another session of the user.
@@ -388,11 +389,11 @@ printf '#!/bin/sh\nexit 0\n' > "${DRV}/bin/canfar"
 cat > "${DRV}/bin/canfar-lab" <<STUB
 #!/bin/sh
 [ "\$1" = "--version" ] && { echo "canfar-lab (stub)"; exit 0; }
-echo '{"cluster": "${CLUSTER_ID}", "mode": "headless", "jobs_address": "http://${HEAD_IP}:8265"}'
+echo '{"cluster": "${CLUSTER}", "mode": "headless", "jobs_address": "http://${HEAD_IP}:8265"}'
 STUB
 chmod a+rx "${DRV}/bin/canfar" "${DRV}/bin/canfar-lab" && chmod -R a+rwX "${DRV}"
 DRV_OUT="$(docker run --rm --network "${NETWORK}" -u "$(id -u):$(id -g)" -e HOME="${HOME_IN}" -e USER=testuser \
-    -e CLUSTER_NAME="${CLUSTER_ID}" -e RAY_IMAGE_TAG="${TAG}" -e JOB_NODES=1 -e POOL_CORES=1 \
+    -e CLUSTER_NAME="${CLUSTER}" -e RAY_IMAGE_TAG="${TAG}" -e JOB_NODES=1 -e POOL_CORES=1 \
     -e JOB_TIMEOUT_S=300 -v "${FAKE_ARC}:/arc" --entrypoint bash "${MGR}" \
     -c "PATH=${HOME_IN}/drv/bin:\${PATH} bash ${HOME_IN}/drv/canfar-ray-headless-check.sh" 2>&1)"
 grep -E '^CHECK' <<< "${DRV_OUT}" | sed 's/^/    /'
@@ -404,7 +405,7 @@ fi
 
 echo ""
 echo "7. Stale manager heartbeat: the worker stops Ray and exits"
-STALE_BEAT="${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER_ID}/stale-heartbeat"
+STALE_BEAT="${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER}/stale-heartbeat"
 # Fresh until the worker has joined, then never touched again.
 (while true; do touch "${STALE_BEAT}" 2>/dev/null; sleep 3; done) &
 STALE_PID=$!
@@ -412,7 +413,7 @@ before="$(nodes_alive)"
 # USER unset and a uid without a passwd entry (as on CANFAR); TMPDIR unusable.
 start_worker "${CLUSTER_ID}-stale" -- -e USER= -e skaha_sessionid=stale \
     -e TMPDIR=/nonexistent/tmp \
-    -e RAY_MANAGER_HEARTBEAT_PATH="${HOME_IN}/.canfar/lab/ray/clusters/${CLUSTER_ID}/stale-heartbeat" \
+    -e RAY_MANAGER_HEARTBEAT_PATH="${HOME_IN}/.canfar/lab/ray/clusters/${CLUSTER}/stale-heartbeat" \
     -e RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS=25 -e RAY_MANAGER_HEARTBEAT_INTERVAL_S=3
 if wait_nodes $((before + 1)) 90; then
     pass "worker joined as a uid without a passwd entry, TMPDIR fell back to /tmp"

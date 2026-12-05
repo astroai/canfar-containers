@@ -103,6 +103,26 @@ got="$(env -i PATH=/usr/bin:/bin HOME="${TMP}" SCRATCH=/nonexistent-scratch TMPD
     && pass "specproc caches fall back to TMPDIR without /scratch" \
     || fail "specproc caches: ${got}"
 
+# --- 5. Ray cluster name as canfar-lab sanitises it -------------------------
+# Same rule as canfar_workload.cluster_config.safe_cluster_name: the manager's
+# GC looks workers up by this name, canfar-lab names them after it.
+# shellcheck disable=SC1091
+source "${ROOT}/scripts/lib/ray-version.sh"
+for case in "mgr-u4n3gbxq=mgru4n3gbxq" "default=default" "local=local" \
+    "My_Cluster-1=mycluster1" "42-abc=abc" "---=default" \
+    "abcdefghijklmnopqrstuvwxyz=abcdefghijklmnopqrst"; do
+    raw="${case%%=*}" want="${case#*=}"
+    got="$(ray_safe_cluster_name "${raw}")"
+    [[ "${got}" == "${want}" ]] \
+        && pass "ray_safe_cluster_name ${raw} -> ${got}" \
+        || fail "ray_safe_cluster_name ${raw}: got ${got}, want ${want}"
+done
+if grep -q 'cluster_id="${RAY_CLUSTER_ID:-local}"' "${ROOT}/scripts/ray-head-start.sh"; then
+    fail "ray-head-start.sh passes the raw RAY_CLUSTER_ID to write-config"
+else
+    pass "ray-head-start.sh sanitises the cluster name"
+fi
+
 if (( fails )); then
     echo "${fails} session shell check(s) failed" >&2
     exit 1
