@@ -10,7 +10,8 @@ set -o pipefail
 REGISTRY="${REGISTRY:-images.canfar.net}"
 OWNER="${OWNER:-astroai}"
 TAG="${BUILD_TAG:-local}"
-NETWORK="ray-ui-test-$$"
+UI_NAME="${RAY_TEST_PREFIX:-}ray-ui-test"
+NETWORK="${UI_NAME}-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
 FAILURES=0
@@ -24,11 +25,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 MGR="${REGISTRY}/${OWNER}/ray-manager:${TAG}"
-RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/astroai/venv/ray/bin/python "${MGR}" \
+RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/canfar/bin/python "${MGR}" \
     -c 'import ray; print(ray.__version__)')"
 
 cleanup() {
-    docker rm -f ray-ui-test 2>/dev/null || true
+    docker rm -f ${UI_NAME} 2>/dev/null || true
     docker network rm "${NETWORK}" 2>/dev/null || true
     rm -rf "${FAKE_ARC}" "${FAKE_SCRATCH}"
 }
@@ -38,7 +39,7 @@ mkdir -p "${FAKE_ARC}/home/testuser" "${FAKE_SCRATCH}"
 chmod -R a+rwX "${FAKE_ARC}" "${FAKE_SCRATCH}"
 docker network create "${NETWORK}" >/dev/null
 
-docker run -d --name ray-ui-test \
+docker run -d --name ${UI_NAME} \
     --network "${NETWORK}" --shm-size=1g \
     -u "$(id -u):$(id -g)" \
     -e HOME=/arc/home/testuser -e USER=testuser \
@@ -49,7 +50,7 @@ docker run -d --name ray-ui-test \
 deadline=$((SECONDS + ${SMOKE_READYZ_TIMEOUT:-120}))
 while (( SECONDS < deadline )); do
     docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
-        -fsS "http://ray-ui-test:5000/readyz" >/dev/null 2>&1 && break
+        -fsS "http://${UI_NAME}:5000/readyz" >/dev/null 2>&1 && break
     sleep 2
 done
 
@@ -66,7 +67,7 @@ check() {
 
 # The manager API needs the cluster's Ray token (created by the manager).
 AUTH_HDR=(-H "Authorization: Bearer $(cat "${FAKE_ARC}/home/testuser/.ray/auth_token")")
-BASE="http://ray-ui-test:5000"
+BASE="http://${UI_NAME}:5000"
 HTML="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" "${AUTH_HDR[@]}" -fsS "${BASE}/")"
 
 echo "Ray manager UI verification"

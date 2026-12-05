@@ -1,6 +1,6 @@
 """Build-time smoke test: the CANFAR autoscaler loads inside the Ray venv.
 
-Run by the ray-base and ray-manager Dockerfiles with the image's Ray venv
+Run by the ray-worker and ray-manager Dockerfiles with /opt/canfar/bin/python
 python. It fails the build when the installed canfar-lab predates the
 pool-based provider, when the cluster YAML it writes no longer passes Ray's
 own schema, or when Ray's BatchingNodeProvider contract changed under it.

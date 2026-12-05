@@ -6,3 +6,9 @@ _build
 LICENSE
 docker-bake.hcl
 Makefile
+# Local dev state: never in an image (ray/manager/.venv alone is ~110 MB).
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/uv.lock

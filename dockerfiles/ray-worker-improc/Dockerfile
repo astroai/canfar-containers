@@ -7,8 +7,8 @@
 #
 # Ray is installed INTO /opt/astroai/venv/improc with the exact pin from
 # config/ray-deps.txt (cluster ABI: same Ray + PYTHON_VERSION as the head).
-# /opt/astroai/venv/ray points at the improc venv so the worker scripts and
-# version stamp work unchanged.
+# ASTROAI_RAY_VENV points the worker scripts at that venv (ray-worker and
+# ray-manager use /opt/canfar).
 
 ARG REGISTRY=images.canfar.net
 ARG OWNER=astroai
@@ -27,16 +27,13 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 COPY config/ray-deps.txt /tmp/
 COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
 RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
-    && test ! -e /opt/astroai/venv/ray \
     && assert-image-python /opt/astroai/venv/improc/bin/python \
     && bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/improc /tmp/ray-deps.txt \
-    && ln -s /opt/astroai/venv/improc /opt/astroai/venv/ray \
     && /opt/astroai/venv/improc/bin/python -c "import ray, astropy, numpy, torch; print('ray', ray.__version__, 'astropy', astropy.__version__, 'numpy', numpy.__version__)" \
     && rm -f /tmp/ray-deps.txt \
     && uv cache clean
 
-ENV RAY_BIN=/opt/astroai/venv/improc/bin/ray \
-    PYTHON_BIN=/opt/astroai/venv/improc/bin/python \
+ENV ASTROAI_RAY_VENV=/opt/astroai/venv/improc \
     RAY_IMAGE_TAG=${TAG}
 
 COPY ray/worker/start-worker.sh /opt/astroai/bin/start-ray-worker.sh

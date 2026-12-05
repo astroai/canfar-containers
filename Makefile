@@ -19,7 +19,8 @@ IMAGE_PREFIX := $(REGISTRY)/$(OWNER)
 # test-agent-local). Without it, a docker-container buildx driver only caches.
 BAKE_FLAGS ?= --load
 
-# Studio images install canfar-lab from this wheel dir when it has a wheel
+# base (so every image, Ray included) and Studio install canfar-lab from this
+# wheel dir when it has a wheel
 # (sibling checkout: cd ../canfar-lab && uv build --wheel --out-dir dist).
 # CANFAR_LAB_DIST= (empty) builds with the latest canfar-lab from PyPI.
 CANFAR_LAB_DIST ?= $(if $(wildcard ../canfar-lab/dist/canfar_lab-*.whl),$(abspath ../canfar-lab/dist))
@@ -51,7 +52,7 @@ IMPROC_IMAGES := improc improc-studio
 SPECPROC_IMAGES := specproc specproc-studio
 
 # bake parents only — never push to Harbor
-INTERNAL_IMAGES := python ray-base
+INTERNAL_IMAGES := python
 
 # ---------------------------------------------------------------------------
 # Help
@@ -167,7 +168,7 @@ $(foreach img,$(ALL_IMAGES) $(INTERNAL_IMAGES),$(eval $(call BUILD_SLASH,$(img))
 # ---------------------------------------------------------------------------
 
 .PHONY: push-all push-ray push-improc push-specproc push-latest-tags
-.PHONY: push/python push-python push/ray-base push-ray-base
+.PHONY: push/python push-python
 
 push-all: $(addprefix push/,$(DEFAULT_IMAGES))
 
@@ -182,10 +183,6 @@ push-specproc: $(addprefix push/,$(SPECPROC_IMAGES)) ## push specproc family
 
 push/python push-python:
 	@echo "ERROR: python image is build-only (internal bake parent); never push to Harbor." >&2
-	@exit 1
-
-push/ray-base push-ray-base:
-	@echo "ERROR: ray-base is build-only; push ray-manager and ray-worker." >&2
 	@exit 1
 
 # push sources from $(BUILD_TAG) — the same tag the image was BUILT with. A
@@ -387,6 +384,7 @@ test-host: ## docker-free checks (selfchecks + agent-wizard unit tests)
 	python3 scripts/lib/test_orx_canfar_proxy.py
 	python3 scripts/lib/test_studio_canfar_proxy.py
 	python3 scripts/lib/test_studio_ray_route.py
+	python3 scripts/lib/test_orx_wire_compute.py
 	python3 scripts/lib/test_astroai_html_proxy.py
 	python3 scripts/lib/test_session_title.py
 	python3 scripts/lib/test_canfar_marimo_env.py

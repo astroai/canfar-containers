@@ -10,7 +10,7 @@ set -o pipefail
 REGISTRY="${REGISTRY:-images.canfar.net}"
 OWNER="${OWNER:-astroai}"
 TAG="${BUILD_TAG:-local}"
-NETWORK="canfar-ray-test-$$"
+NETWORK="${RAY_TEST_PREFIX:-}canfar-ray-test-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
 CLUSTER_ID="local-test"
@@ -26,11 +26,11 @@ done
 
 MGR="${REGISTRY}/${OWNER}/ray-manager:${TAG}"
 WRK="${REGISTRY}/${OWNER}/ray-worker:${TAG}"
-RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/astroai/venv/ray/bin/python "${WRK}" \
+RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/canfar/bin/python "${WRK}" \
     -c 'import ray; print(ray.__version__)')"
 
 cleanup() {
-    docker rm -f "ray-mgr-${CLUSTER_ID}" "ray-wrk-${CLUSTER_ID}" 2>/dev/null || true
+    docker rm -f "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}" "${RAY_TEST_PREFIX:-}ray-wrk-${CLUSTER_ID}" 2>/dev/null || true
     docker network rm "${NETWORK}" 2>/dev/null || true
     rm -rf "${FAKE_ARC}" "${FAKE_SCRATCH}"
 }
@@ -45,7 +45,7 @@ docker network create "${NETWORK}" >/dev/null
 
 echo "Starting Ray manager..."
 [[ "${SMOKE}" -eq 1 ]] && echo "(smoke mode — manager startup only, no cluster formation)"
-docker run -d --name "ray-mgr-${CLUSTER_ID}" \
+docker run -d --name "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}" \
     --network "${NETWORK}" --shm-size=1g \
     -u "$(id -u):$(id -g)" \
     -e HOME="${HOME}" \
@@ -61,7 +61,7 @@ deadline=$((SECONDS + ${SMOKE_READYZ_TIMEOUT:-120}))
 ready=0
 while (( SECONDS < deadline )); do
     if docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" \
-        -fsS "http://ray-mgr-${CLUSTER_ID}:5000/readyz" >/dev/null 2>&1; then
+        -fsS "http://${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}:5000/readyz" >/dev/null 2>&1; then
         ready=1
         break
     fi
@@ -69,10 +69,10 @@ while (( SECONDS < deadline )); do
 done
 if [[ "${ready}" -ne 1 ]]; then
     echo "Manager not ready:" >&2
-    docker logs "ray-mgr-${CLUSTER_ID}" 2>&1 | tail -40 >&2
+    docker logs "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}" 2>&1 | tail -40 >&2
     exit 1
 fi
-HEAD_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "ray-mgr-${CLUSTER_ID}")"
+HEAD_IP="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}")"
 echo "Manager pod IP: ${HEAD_IP}"
 
 # Token auth (P0): the token file is 0600 in a 0700 dir, and the manager API
@@ -91,10 +91,10 @@ api() {  # api PATH [curl args...] — through the docker network, with the toke
     docker run --rm --network "${NETWORK}" -v "${FAKE_ARC}:/arc:ro" -u "$(id -u):$(id -g)" \
         --entrypoint bash "${MGR}" -c \
         'curl -fsS -H "Authorization: Bearer $(cat /arc/home/testuser/.ray/auth_token)" "$@"' \
-        _ "$@" "http://ray-mgr-${CLUSTER_ID}:5000${path}"
+        _ "$@" "http://${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}:5000${path}"
 }
 code="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" -s -o /dev/null \
-    -w '%{http_code}' -X POST "http://ray-mgr-${CLUSTER_ID}:5000/api/v1/cluster/stop")"
+    -w '%{http_code}' -X POST "http://${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}:5000/api/v1/cluster/stop")"
 if [[ "${code}" == "401" ]]; then
     echo "PASS unauthenticated POST /api/v1/cluster/stop -> 401"
 else
@@ -108,7 +108,7 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 code="$(docker run --rm --network "${NETWORK}" --entrypoint curl "${MGR}" -s -o /dev/null \
-    -w '%{http_code}' "http://ray-mgr-${CLUSTER_ID}:5000/dashboard/api/jobs/")"
+    -w '%{http_code}' "http://${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}:5000/dashboard/api/jobs/")"
 if [[ "${code}" == "401" ]]; then
     echo "PASS unauthenticated dashboard proxy -> 401"
 else
@@ -132,7 +132,7 @@ if [[ "${SMOKE}" -eq 1 ]]; then
 fi
 
 echo "Starting Ray worker (background)..."
-docker run -d --name "ray-wrk-${CLUSTER_ID}" \
+docker run -d --name "${RAY_TEST_PREFIX:-}ray-wrk-${CLUSTER_ID}" \
     --network "${NETWORK}" --shm-size=1g \
     -u "$(id -u):$(id -g)" \
     -e HOME="${HOME}" \
@@ -173,7 +173,7 @@ while (( SECONDS < deadline )); do
 done
 if [[ "${NODES:-0}" -lt 2 ]]; then
     echo "Worker did not join Ray within timeout (nodes=${NODES:-0})." >&2
-    docker logs "ray-wrk-${CLUSTER_ID}" 2>&1 | tail -30 >&2
+    docker logs "${RAY_TEST_PREFIX:-}ray-wrk-${CLUSTER_ID}" 2>&1 | tail -30 >&2
     FAILURES=$((FAILURES + 1))
 fi
 
@@ -201,7 +201,7 @@ echo "A driver in another pod without the token is refused..."
 # Another pod on the network without the token (the threat: any session
 # can reach the head's ports). It must not connect.
 noauth_out="$(docker run --rm --network "${NETWORK}" -e HOME=/tmp -e RAY_AUTH_MODE=token \
-    --entrypoint timeout "${WRK}" 60 /opt/astroai/venv/ray/bin/python -c \
+    --entrypoint timeout "${WRK}" 60 /opt/canfar/bin/python -c \
     "import ray; ray.init(address='${HEAD_IP}:6379'); print('CONN' + 'ECTED', ray.cluster_resources())" 2>&1 || true)"
 if grep -q CONNECTED <<< "${noauth_out}"; then
     echo "FAIL a driver without the token connected" >&2
@@ -216,9 +216,9 @@ fi
 
 echo ""
 echo "Running distributed smoke test from manager..."
-docker cp examples/ray/distributed_smoke_test.py "ray-mgr-${CLUSTER_ID}:/tmp/smoke.py"
+docker cp examples/ray/distributed_smoke_test.py "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}:/tmp/smoke.py"
 if docker exec -e RAY_AUTH_MODE=token -e RAY_AUTH_TOKEN_PATH="${HOME}/.ray/auth_token" \
-    "ray-mgr-${CLUSTER_ID}" python /tmp/smoke.py; then
+    "${RAY_TEST_PREFIX:-}ray-mgr-${CLUSTER_ID}" python /tmp/smoke.py; then
     :
 else
     FAILURES=$((FAILURES + 1))

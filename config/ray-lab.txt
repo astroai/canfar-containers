@@ -1,4 +1,4 @@
-# canfar-lab + canfar for the Ray venvs (/opt/astroai/venv/ray) of ray-worker
+# canfar-lab + canfar bounds for /opt/canfar in ray-worker
 # and ray-manager. Bounded, unlike config/canfar-lab.txt: the head runs the
 # CANFAR autoscaler from canfar-lab, and a new major of either package must not
 # reach a cluster without a rebuild and the autoscaler smoke test

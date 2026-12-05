@@ -7,8 +7,10 @@ if [[ "${RAY_NETWORK_PROBE:-}" == "1" ]]; then
     exec /opt/astroai/bin/ray-network-probe.sh
 fi
 
-RAY_BIN="${RAY_BIN:-/opt/astroai/venv/ray/bin/ray}"
-PYTHON_BIN="${PYTHON_BIN:-/opt/astroai/venv/ray/bin/python}"
+# ASTROAI_RAY_VENV: the venv that runs Ray (/opt/canfar; the improc venv in
+# ray-worker-improc). RAY_BIN / PYTHON_BIN override single binaries.
+RAY_BIN="${RAY_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/ray}"
+PYTHON_BIN="${PYTHON_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/python}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -34,9 +36,18 @@ installed="$("${PYTHON_BIN}" -c 'import ray; print(ray.__version__)' 2>/dev/null
 
 [[ -d /scratch && -w /scratch ]] || die "/scratch not writable"
 
+# Headless sessions run as the user's CANFAR uid, which may have no passwd
+# entry (`id -un` then fails). The worker sources no profile: nothing slow or
+# interactive runs before Ray starts.
+_session_user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || true)}}"
+# TMPDIR must exist (Ray, mktemp and pip use it); fall back to /tmp.
+if [[ -n "${TMPDIR:-}" ]] && ! { mkdir -p "${TMPDIR}" 2>/dev/null && [[ -w "${TMPDIR}" ]]; }; then
+    echo "WARN: TMPDIR=${TMPDIR} is not writable; using /tmp" >&2
+    export TMPDIR=/tmp
+fi
+
 # CANFAR persistent storage: use /arc/home/$USER (or $HOME when already set there),
 # not the /arc mount root. Team data lives under /arc/projects/<group>/ (POSIX ACL).
-_session_user="${USER:-$(id -un)}"
 _canfar_home="/arc/home/${_session_user}"
 if [[ -d "${_canfar_home}" && -w "${_canfar_home}" ]]; then
     export HOME="${_canfar_home}"

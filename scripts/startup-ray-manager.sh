@@ -21,7 +21,7 @@ if [[ -f /etc/profile.d/astroai.sh ]]; then
     source /etc/profile.d/astroai.sh
 fi
 
-lab_cli="${ASTROAI_BIN:-/opt/astroai/venv/ray/bin/canfar-lab}"
+lab_cli="${ASTROAI_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/canfar-lab}"
 [[ -x "${lab_cli}" ]] || lab_cli="$(command -v canfar-lab || true)"
 
 # F10: the manager and its autoscaler read a private copy of the user's
@@ -92,7 +92,7 @@ if [[ "${RAY_AUTH_MODE}" == "token" ]]; then
     mkdir -p "$(dirname "${RAY_AUTH_TOKEN_PATH}")"
     chmod 700 "$(dirname "${RAY_AUTH_TOKEN_PATH}")"
     if [[ ! -s "${RAY_AUTH_TOKEN_PATH}" ]]; then
-        RAY_BIN="${RAY_BIN:-/opt/astroai/venv/ray/bin/ray}"
+        RAY_BIN="${RAY_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/ray}"
         ( umask 077; "${RAY_BIN}" get-auth-token --generate >/dev/null 2>&1 ) || true
         if [[ ! -s "${RAY_AUTH_TOKEN_PATH}" && -s "${HOME}/.ray/auth_token" ]]; then
             install -m 600 "${HOME}/.ray/auth_token" "${RAY_AUTH_TOKEN_PATH}"
@@ -122,4 +122,4 @@ astroai_boot_log "ray-manager:cluster=${RAY_CLUSTER_ID} jobs=${CANFAR_RAY_JOBS_A
 echo "CANFAR Ray Manager starting (cluster ${RAY_CLUSTER_ID})"
 trap - ERR
 astroai_boot_log "exec uvicorn :5000"
-exec python -m uvicorn app:app --host 0.0.0.0 --port 5000 --app-dir /opt/astroai/ray-manager
+exec "${ASTROAI_RAY_VENV:-/opt/canfar}/bin/python" -m uvicorn app:app --host 0.0.0.0 --port 5000 --app-dir /opt/astroai/ray-manager

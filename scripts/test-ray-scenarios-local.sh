@@ -17,10 +17,10 @@ set -o pipefail
 REGISTRY="${REGISTRY:-images.canfar.net}"
 OWNER="${OWNER:-astroai}"
 TAG="${BUILD_TAG:-local}"
-NETWORK="canfar-ray-scen-$$"
+NETWORK="${RAY_TEST_PREFIX:-}canfar-ray-scen-$$"
 FAKE_ARC="$(mktemp -d)"
 FAKE_SCRATCH="$(mktemp -d)"
-CLUSTER_ID="scen-$$"
+CLUSTER_ID="${RAY_TEST_PREFIX:-}scen-$$"
 MGR_NAME="ray-mgr-${CLUSTER_ID}"
 FAILURES=0
 MGR="${REGISTRY}/${OWNER}/ray-manager:${TAG}"
@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/astroai/venv/ray/bin/python "${WRK}" \
+RAY_VERSION_EXPECTED="$(docker run --rm --entrypoint /opt/canfar/bin/python "${WRK}" \
     -c 'import ray; print(ray.__version__)')"
 HOME_IN="/arc/home/testuser"
 STATE_DIR="${FAKE_ARC}/home/testuser/.canfar/lab/ray/clusters/${CLUSTER_ID}"

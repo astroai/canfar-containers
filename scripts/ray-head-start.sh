@@ -3,7 +3,7 @@
 
 set -o pipefail
 
-RAY_BIN="${RAY_BIN:-/opt/astroai/venv/ray/bin/ray}"
+RAY_BIN="${RAY_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/ray}"
 
 RAY_HEAD_PORT="${RAY_HEAD_PORT:-6379}"
 RAY_NODE_MANAGER_PORT="${RAY_NODE_MANAGER_PORT:-6380}"
@@ -36,7 +36,7 @@ if [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" && -n "${RAY_AUTOSCALING_CONFIG:-}"
     echo "Ray autoscaler enabled: ${RAY_AUTOSCALING_CONFIG} (max ${RAY_AUTOSCALING_MAX_WORKERS:-?} workers, v2=${RAY_enable_autoscaler_v2:-0})"
 elif [[ "${RAY_AUTOSCALING_ENABLED:-0}" == "1" ]]; then
     autoscaling_cfg="${RAY_AUTOSCALING_CONFIG:-${spill_root}/autoscaling.yaml}"
-    lab_cli="${ASTROAI_BIN:-/opt/astroai/venv/ray/bin/canfar-lab}"
+    lab_cli="${ASTROAI_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/canfar-lab}"
     if [[ ! -x "${lab_cli}" ]]; then
         echo "Warning: RAY_AUTOSCALING_ENABLED=1 but ${lab_cli} missing — skipping autoscaling config" >&2
     else

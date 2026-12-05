@@ -6,6 +6,10 @@
 
 ARG PYTHON_VERSION=3.13
 
+# Optional unreleased canfar-lab wheel(s) for /opt/canfar (bake context
+# canfar-lab-dist; make passes CANFAR_LAB_DIST). Empty: PyPI.
+FROM scratch AS canfar-lab-dist
+
 FROM astroai-python:${PYTHON_VERSION}
 
 LABEL org.opencontainers.image.title="AstroAI Base" \
@@ -240,8 +244,16 @@ RUN bash /tmp/install-ray-venv.sh /opt/canfar /tmp/ray-deps.txt \
     && rm -f /tmp/ray-deps.txt /tmp/install-ray-venv.sh \
     && uv cache clean
 
+# An unreleased canfar-lab wheel, when the build has one: sessions then run the
+# same `canfar lab cluster` as ray-manager/ray-worker (both FROM this image).
+COPY scripts/lib/install-ray-lab.sh config/ray-lab.txt /opt/astroai/lib/
+RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
+    chmod a+rx /opt/astroai/lib/install-ray-lab.sh \
+    && bash /opt/astroai/lib/install-ray-lab.sh --wheel-only /opt/canfar \
+        /opt/astroai/lib/ray-lab.txt /tmp/canfar-lab-dist
+
 COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh scripts/lib/skaha-proxy.sh \
-     scripts/lib/session_title.py scripts/astroai-whats-new.sh /opt/astroai/lib/
+     scripts/lib/session_title.py scripts/lib/ray_head.py scripts/astroai-whats-new.sh /opt/astroai/lib/
 COPY scripts/canfar-verify.sh scripts/canfar-verify-agents.sh scripts/bootstrap-canfar-registry.sh scripts/bootstrap-ray-manager-env.sh scripts/upgrade-cadc-tools.sh scripts/peek /opt/astroai/bin/
 RUN chmod a+rx /opt/astroai/bin/* /opt/astroai/lib/* \
     && ln -sf /opt/astroai/bin/peek /usr/local/bin/peek \
