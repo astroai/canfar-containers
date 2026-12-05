@@ -16,7 +16,7 @@ test -f "${deps}"
 # Use sed (not ${var#ray[default]==}) — bash treats […] as a character class.
 want="$(sed -n 's/^ray\[default\]==\([0-9][^[:space:]]*\)$/\1/p' "${deps}" | head -1 || true)"
 if [[ -z "${want}" ]]; then
-    echo "ERROR: ${deps} must contain an exact pin like: ray[default]==2.60.1" >&2
+    echo "ERROR: ${deps} must contain an exact pin like: ray[default]==2.61.0" >&2
     exit 1
 fi
 
