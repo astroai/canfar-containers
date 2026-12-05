@@ -23,7 +23,7 @@ check_image() {
       fitscut fitspng fitsverify weightwatcher montage \\
       galfit imfit pqrs topcat stilts fits2idia imcore \\
       astconvertt astnoisechisel h5dump maximask maxitrack sky skymaker stuff \
-      torchfits torchsky torchregress-health weightmask weightmask-reconstruct-sky; do
+      torchfits torchsky torchregress-health weightmask weightmask-reconstruct-sky xmatcher; do
       if ! command -v \"\$c\" >/dev/null; then
         echo \"FAIL: missing \$c\"
         missing=\$((missing + 1))
@@ -55,7 +55,7 @@ check_image() {
     fi
     assert-image-python /opt/astroai/venv/improc/bin/python
     /opt/astroai/venv/improc/bin/python /opt/astroai/check-improc-python.py
-    /opt/astroai/venv/improc/bin/python -c \"import ccdproc, photutils, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__; print('PASS: improc python imports')\"
+    /opt/astroai/venv/improc/bin/python -c \"import ccdproc, photutils, xmatcher, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__; print('PASS: improc python imports')\"
     ${extra}
     exit \"\$missing\"
     "
@@ -66,7 +66,7 @@ check_image improc ""
 
 # Headless: no profile, a uid without a passwd entry. python3 must be the venv.
 docker run --rm -u 54321:54321 -e HOME=/tmp "${REGISTRY}/${OWNER}/improc:${TAG}" \
-    python3 -c "import astropy, photutils, torch; print('PASS: headless python3 is the improc venv')"
+    python3 -c "import astropy, photutils, torch, torchfits, xmatcher; print('PASS: headless python3 is the improc venv')"
 
 # IRAF the way a CANFAR user meets it: a uid with no passwd entry, HOME on a
 # mounted volume (like /arc/home), a scratch volume where the profile points

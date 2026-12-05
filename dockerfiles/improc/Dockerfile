@@ -265,7 +265,7 @@ RUN uv venv --python python3 /opt/astroai/venv/improc \
     && chmod -R a+rX /opt/astroai/venv/improc \
     && chmod a+r /opt/astroai/improc-py.txt /opt/astroai/check-improc-python.py \
     && for c in maximask maxitrack weightmask weightmask-reconstruct-sky \
-                torchfits torchsky torchregress-health; do \
+                torchfits torchsky torchregress-health xmatcher; do \
          [[ -x "/opt/astroai/venv/improc/bin/${c}" ]] \
            && ln -sf "/opt/astroai/venv/improc/bin/${c}" "/usr/local/bin/${c}"; \
        done
@@ -309,7 +309,7 @@ RUN set -euo pipefail; \
       galfit imfit pqrs topcat stilts fits2idia imcore \
       astconvertt astnoisechisel astscript-psf-stamp \
       h5dump maximask maxitrack sky skymaker stuff \
-      torchfits torchsky torchregress-health weightmask weightmask-reconstruct-sky; do \
+      torchfits torchsky torchregress-health weightmask weightmask-reconstruct-sky xmatcher; do \
         command -v "$c" >/dev/null || { echo "MISSING: $c" >&2; exit 1; }; \
       done; \
     command -v sourcextractor++ >/dev/null \
@@ -324,8 +324,9 @@ RUN set -euo pipefail; \
     done; \
     rm -rf /tmp/iraf-home /tmp/no-such-dir; \
     timeout 180 sourcextractor++ --version >/dev/null; \
+    xmatcher --help >/dev/null; \
     /opt/astroai/venv/improc/bin/python /opt/astroai/check-improc-python.py; \
-    /opt/astroai/venv/improc/bin/python -c "import ccdproc, photutils, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, astropy_healpix, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__"; \
+    /opt/astroai/venv/improc/bin/python -c "import ccdproc, photutils, xmatcher, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, astropy_healpix, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__"; \
     echo "improc smoke OK"
 
 # Headless jobs run without a profile: python3 is the improc venv, as in a

@@ -256,9 +256,10 @@ RUN set -euo pipefail \
 # Payne Zero (BSD-3): 1D LTE atmospheres (numba, CPU) and spectral synthesis
 # (PyTorch, CUDA). It needs torch, so this layer adds CUDA 12 torch from the
 # cu126 index (the CUDA line improc uses); iNNterpol and the pyKurucz emulator
-# can use it too. The checkout is the install (its data paths are relative to
-# it). Only the small LFS objects are pulled: the physics tables and the three
-# initializer checkpoints (~140 MB). The 7.3 GB source catalogs are the mount
+# can use it too, and torchfits, xmatcher and torchgaiaxp install in the same
+# transaction so they share it (no second torch from PyPI). The checkout is
+# the install (its data paths are relative to it). Only the small LFS objects
+# are pulled: the physics tables and the three initializer checkpoints (~140 MB). The 7.3 GB source catalogs are the mount
 # (payne-zero/source_catalogs). Numba and synthesis caches go to scratch
 # (specproc-profile.sh), so nothing is prewarmed here.
 RUN set -euo pipefail \
@@ -275,8 +276,10 @@ RUN set -euo pipefail \
          --extra-index-url https://pypi.org/simple \
          --index-strategy unsafe-best-match \
          "torch==2.14.1+cu126" \
+         "torchfits>=1.4.0" "xmatcher>=0.7.2" "torchgaiaxp>=0.4.0" \
          -e "${PZ}" \
-    && "${PY}" -c "import torch; assert '+cu' in torch.__version__, torch.__version__" \
+    && "${PY}" -c "import torch, torchfits, xmatcher, torchgaiaxp; assert '+cu' in torch.__version__, torch.__version__" \
+    && /opt/astroai/venv/specproc/bin/xmatcher --help >/dev/null \
     && "${PY}" "${PZ}/payne_zero_atmosphere/install_runtime_data.py" install-initializers \
          --generated-manifest "${PZ}/source_data_files/generated_asset_manifest.json" \
          --source-root "${PZ}/source_data_files" \

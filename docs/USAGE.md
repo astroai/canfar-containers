@@ -182,6 +182,7 @@ PATH includes `/opt/astroai/venv/improc/bin`, sourcextractor++, and SkyMaker.
 | Morphology / galaxy fitting | `statmorph`, `petrofit`, `galight` (+ `lenstronomy`) |
 | Mosaic / coadd | `swarp`, `montage`, `theli`, `reproject` |
 | Spherical / HEALPix | `healpy`, `healsparse`, `astropy-healpix`, `mocpy`, `hpgeom`, `torchsky` |
+| Cross-matching | `xmatcher` (catalogue cross-match on torch; uses torchfits/torchsky) |
 | Regression / UQ | `torchregress` (losses, calibration, conformal; `torchregress-health`) |
 | General imaging / archives | `scikit-image`, `opencv` (`cv2`), `astroquery`, `montage-wrapper` |
 | Pretty pictures | `stiff`, `fitspng`, `fitscut`, `astconvertt`, ImageMagick |
@@ -226,6 +227,7 @@ Input is a reduced 1D spectrum. No instrument pipelines.
 | Population / SED | FSPS (`SPS_HOME=/opt/astroai/fsps`), `astro-prospector`, `astro-sedpy`, `astroARIADNE` |
 | Fitting | `pysme-astro`, pPXF, FERRE (`ferre`) |
 | Spectrum Python | `specutils`, `specreduce`, `pyspeckit`, `spectres`, `lmfit` |
+| Gaia XP / catalogues | `torchgaiaxp` (Gaia XP spectra on torch), `torchfits`, `xmatcher` |
 | Nidever | `thedoppler`, `annieslasso` (`thecannon`), `fraunhofer`, `roland`, `starlyte` |
 | Dynamics / chemical evolution | Agama, VICE |
 
