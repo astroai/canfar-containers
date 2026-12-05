@@ -240,3 +240,22 @@ def test_index_has_unlock_bar_and_script(
     assert TOKEN not in page.text
     login = client.get("/login")
     assert "data-login" in login.text and "<script data-mgr-auth>" in login.text
+
+
+def test_status_reports_why_nodes_are_unknown(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from canfar_workload.canfar_ops import AuthStatus
+
+    import app as manager_app
+
+    monkeypatch.setattr(manager_app._canfar, "auth_status", lambda: AuthStatus(authenticated=False))
+    monkeypatch.setattr(manager_app, "list_ray_nodes", list)
+    monkeypatch.setattr(manager_app, "dashboard_ready", lambda: False)
+    monkeypatch.setattr(manager_app, "_ray_nodes_error", lambda: "dashboard refused the Ray token")
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    body = client.get("/api/v1/status", headers=headers).json()
+    assert body["ray_nodes_alive"] == 0
+    assert body["ray_nodes_error"] == "dashboard refused the Ray token"
+    monkeypatch.setattr(manager_app, "_ray_nodes_error", lambda: None)
+    assert client.get("/api/v1/status", headers=headers).json()["ray_nodes_error"] is None

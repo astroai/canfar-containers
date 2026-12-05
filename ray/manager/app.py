@@ -23,6 +23,14 @@ from canfar_workload.cluster import (
 )
 from canfar_workload.preflight import run_preflight
 from canfar_workload.ray_cluster import count_live_nodes, list_ray_nodes, ray_address
+
+try:  # canfar-lab >= 0.10: why the last node listing came back empty
+    from canfar_workload.ray_cluster import nodes_error as _ray_nodes_error
+except ImportError:  # pragma: no cover - older canfar-lab
+
+    def _ray_nodes_error() -> str | None:
+        return None
+
 from canfar_workload.reconcile import reconcile_cluster
 from canfar_workload.settings import ManagerSettings, manager_pod_ip
 from canfar_workload.state_store import ClusterState, StateStore
@@ -979,6 +987,8 @@ def _cluster_payload(state: Any, nodes: list[dict[str, Any]] | None = None) -> d
         "heartbeat_path": str(_heartbeat_path()),
         "ray_running": head_ready(),
         "ray_nodes_alive": count_live_nodes(nodes=nodes),
+        # A token mismatch or a down dashboard reads as an error, not "0 nodes".
+        "ray_nodes_error": _ray_nodes_error(),
         "dashboard_ready": dashboard_ready(),
         "dashboard_path": public_path("/dashboard/"),
         "worker_image": _settings.worker_image,
