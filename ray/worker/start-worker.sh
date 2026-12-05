@@ -97,6 +97,7 @@ fi
 echo "Worker memory: heap=${mem_bytes:-auto} object_store=${store_bytes:-auto} cgroup=${cgroup_limit:-none}"
 
 # Pool resources and labels arrive as "k:v,k:v" (Skaha args cannot carry JSON).
+# --resources takes JSON; --labels takes "k=v,k=v" (Ray 2.60 deprecates JSON).
 kv_to_json() {
     "${PYTHON_BIN}" - "$1" "$2" <<'PY'
 import json, sys
@@ -111,8 +112,19 @@ PY
 if [[ -n "${RAY_WORKER_RESOURCES:-}" ]]; then
     ray_args+=(--resources="$(kv_to_json "${RAY_WORKER_RESOURCES}" num)")
 fi
+kv_to_labels() {
+    local item out=()
+    IFS=',' read -ra _items <<< "$1"
+    for item in "${_items[@]}"; do
+        [[ -n "${item}" ]] || continue
+        [[ "${item}" == *:* ]] || die "bad label '${item}' in RAY_WORKER_LABELS (want key:value)"
+        out+=("${item%%:*}=${item#*:}")
+    done
+    local IFS=','
+    echo "${out[*]}"
+}
 if [[ -n "${RAY_WORKER_LABELS:-}" ]]; then
-    ray_args+=(--labels="$(kv_to_json "${RAY_WORKER_LABELS}" str)")
+    ray_args+=(--labels="$(kv_to_labels "${RAY_WORKER_LABELS}")")
 fi
 
 # Autoscaler v2 matches Ray nodes to Skaha sessions by this id.
@@ -156,25 +168,47 @@ fi
 
 export RAY_spill_dir="${RAY_SPILL_DIR}"
 
+# ray start --block runs in the background so this shell can watch the
+# manager heartbeat and forward SIGTERM (as PID 1 it would otherwise ignore it).
+stop_ray() {
+    "${RAY_BIN}" stop --force >/dev/null 2>&1 || true
+    if [[ -n "${ray_pid:-}" ]]; then
+        kill -TERM "${ray_pid}" 2>/dev/null || true
+        wait "${ray_pid}" 2>/dev/null || true
+    fi
+}
+trap 'echo "Worker stopping (signal)" >&2; stop_ray; exit 143' TERM INT
+
+"${RAY_BIN}" start "${ray_args[@]}" &
+ray_pid=$!
+
 if [[ "${RAY_SKIP_HEARTBEAT:-}" == "1" ]]; then
     echo "Skipping manager heartbeat monitor (no shared /arc/home for this session)" >&2
-else
-(
-    while true; do
-        if [[ ! -f "${RAY_MANAGER_HEARTBEAT_PATH}" ]]; then
-            echo "Manager heartbeat missing: ${RAY_MANAGER_HEARTBEAT_PATH}" >&2
-            exit 1
-        fi
-        age=$(( $(date +%s) - $(stat -c %Y "${RAY_MANAGER_HEARTBEAT_PATH}") ))
-        if (( age > RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS )); then
-            echo "Manager heartbeat stale (${age}s)" >&2
-            exit 1
-        fi
-        sleep 10
-    done
-) &
-watch_pid=$!
-trap 'kill ${watch_pid} 2>/dev/null || true' EXIT
 fi
-
-"${RAY_BIN}" start "${ray_args[@]}"
+heartbeat_every="${RAY_MANAGER_HEARTBEAT_INTERVAL_S:-10}"
+# A worker whose manager is gone (heartbeat file missing or older than the
+# timeout) stops Ray and exits, so its session ends instead of idling.
+while kill -0 "${ray_pid}" 2>/dev/null; do
+    if [[ "${RAY_SKIP_HEARTBEAT:-}" != "1" ]]; then
+        stale=""
+        if [[ ! -f "${RAY_MANAGER_HEARTBEAT_PATH}" ]]; then
+            stale="missing: ${RAY_MANAGER_HEARTBEAT_PATH}"
+        else
+            age=$(( $(date +%s) - $(stat -c %Y "${RAY_MANAGER_HEARTBEAT_PATH}" 2>/dev/null || echo 0) ))
+            if (( age > RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS )); then
+                stale="stale (${age}s > ${RAY_MANAGER_HEARTBEAT_TIMEOUT_SECONDS}s)"
+            fi
+        fi
+        if [[ -n "${stale}" ]]; then
+            echo "Manager heartbeat ${stale}: stopping Ray and exiting" >&2
+            stop_ray
+            exit 3
+        fi
+    fi
+    sleep "${heartbeat_every}" &
+    wait $! 2>/dev/null || true
+done
+rc=0
+wait "${ray_pid}" || rc=$?
+echo "Ray exited (rc=${rc})" >&2
+exit "${rc}"
