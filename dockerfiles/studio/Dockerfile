@@ -206,11 +206,11 @@ ENV PATH="/opt/astroai/bin:/opt/openvscode-server/bin:${PATH}" \
     CANFAR_LAB_EXIT_SAVE_SEC=20
 
 COPY config/studio-tabs.json /opt/astroai/studio/tabs.json
-COPY scripts/lib/studio-canfar-proxy.py scripts/lib/session_title.py /opt/astroai/lib/
+COPY scripts/lib/studio-canfar-proxy.py scripts/lib/session_title.py scripts/lib/ray_head.py /opt/astroai/lib/
 COPY scripts/common-init.sh scripts/startup-studio.sh /cadc/
 COPY scripts/skaha-startup-studio.sh /skaha/startup.sh
 RUN chmod a+rx /opt/astroai/lib/studio-canfar-proxy.py /cadc/*.sh /skaha/startup.sh \
-    && chmod a+r /opt/astroai/lib/session_title.py /opt/astroai/studio/tabs.json /opt/astroai/studio/logo.png \
+    && chmod a+r /opt/astroai/lib/session_title.py /opt/astroai/lib/ray_head.py /opt/astroai/studio/tabs.json /opt/astroai/studio/logo.png \
     && python3 -m py_compile /opt/astroai/lib/studio-canfar-proxy.py
 
 EXPOSE 5000
