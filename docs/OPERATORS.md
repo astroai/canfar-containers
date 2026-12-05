@@ -46,7 +46,9 @@ flowchart LR
 
 OCI label `io.canfar.skaha.session.type` marks `headless` / `contributed` / `notebook`.
 
-Register **`ray-manager` only** for Ray. Workers stay headless. See [RAY.md](RAY.md).
+Ray: the manager runs headless by default; register **`ray-manager`** as Contributed only
+for the opt-in contributed mode. Harbor labels: `ray-worker`, `ray-worker-improc` →
+`headless`; `ray-manager` → `headless` + `contributed`. See [RAY.md](RAY.md#images).
 Register **`improc-studio`** (Contributed, 5000). Leave **`improc`** headless for
 batch. Build/push: `make build-improc` / `make push-improc`. `terminal` is in
 `build-all`; `notebook`, `marimo`, `vscode` and the science terminal/notebook
