@@ -17,7 +17,10 @@ ARG WS_VERSION=8.23.1
 # orx embeds its web UI (ui/dist), so build that first, as upstream CI does:
 # node 22, the pnpm pinned in ui/package.json, frozen lockfile, vite build.
 FROM node:22-bookworm AS orx-src
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# vite's build ran out of V8 heap (Node's default limit, sized from host RAM)
+# once the UI grew; give it room explicitly.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    NODE_OPTIONS=--max-old-space-size=6144
 # Rebuild these stages when the default branch moves.
 ADD https://api.github.com/repos/alphaXiv/openresearch-cli/git/refs/heads/main /tmp/orx-head.json
 RUN test -s /tmp/orx-head.json \
