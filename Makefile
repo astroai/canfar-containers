@@ -371,7 +371,7 @@ test-canfar-ray-autoscale: ## CANFAR headless cluster: 2-node autoscaled job, id
 # Clean / lint
 # ---------------------------------------------------------------------------
 
-.PHONY: clean clean-all lint-doc-quota lint-shell lint ray-launch harbor-cleanup
+.PHONY: clean clean-all lint-doc-quota lint-shell lint harbor-cleanup
 
 harbor-cleanup: ## Harbor GC: keep this+prior YY.MM + latest (DRY_RUN=1 to preview)
 	@chmod +x scripts/harbor-cleanup.sh
@@ -430,6 +430,3 @@ lint: ## doc-quota guard + shellcheck + docker-free host tests
 	$(MAKE) lint-doc-quota
 	$(MAKE) lint-shell
 	$(MAKE) test-host
-
-ray-launch:
-	./scripts/ray-launch.sh
