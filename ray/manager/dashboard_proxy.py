@@ -78,7 +78,9 @@ def _filter_request_headers(headers: Iterable[tuple[str, str]]) -> dict[str, str
 def _filter_response_headers(headers: httpx.Headers) -> dict[str, str]:
     out: dict[str, str] = {}
     for key, value in headers.items():
-        if key.lower() in _HOP_BY_HOP:
+        # Ray's /api/authenticate sets ray-authentication-token=<raw token> at
+        # Path=/: on CANFAR that cookie would reach every session's server.
+        if key.lower() in _HOP_BY_HOP or key.lower() == "set-cookie":
             continue
         out[key] = value
     return out

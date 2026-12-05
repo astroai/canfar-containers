@@ -52,6 +52,8 @@ from ui import (
     redirect_with_flash,
     setup_checklist_html,
     setup_ready,
+    ui_auth_script,
+    unlock_bar_html,
     workers_table_html,
 )
 
@@ -166,14 +168,56 @@ async def lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
 app = FastAPI(title="CANFAR Ray Manager", lifespan=lifespan)
 app.include_router(dashboard_router)
 
+# Never framed (clickjacking): on CANFAR every contributed session shares the
+# origin, so a page from another session must not embed this UI or the
+# proxied Ray dashboard. Applied to every HTTP response, proxied ones included.
+SECURITY_HEADERS = (
+    (b"content-security-policy", b"frame-ancestors 'none'"),
+    (b"x-frame-options", b"DENY"),
+)
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI, so streamed (proxied) responses get the headers too."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                names = {name for name, _ in SECURITY_HEADERS}
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in names]
+                message = {**message, "headers": headers + list(SECURITY_HEADERS)}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
 
 @app.middleware("http")
 async def require_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
-    """Every route but health checks and the login form needs the Ray token."""
-    if not mgr_auth.needs_auth(request.url.path) or mgr_auth.is_authenticated(
-        request.headers, request.cookies
-    ):
+    """Every route but health checks and the login form needs the Ray token.
+
+    Changes need it in a header; the cookie is enough only for reads.
+    """
+    if not mgr_auth.needs_auth(request.url.path):
         return await call_next(request)
+    verdict = mgr_auth.check_request(request.method, request.headers, request.cookies)
+    if verdict == "ok":
+        return await call_next(request)
+    if verdict == "header-required":
+        return JSONResponse(
+            {
+                "detail": "this request changes the cluster: send the Ray token as "
+                "'X-Ray-Authorization: Bearer <token>' (the sign-in cookie only "
+                "allows reads); in the web UI, unlock actions with the token"
+            },
+            status_code=403,
+        )
     wants_html = "text/html" in request.headers.get("accept", "")
     if request.method == "GET" and wants_html:
         if request.url.path in {"/", ""}:
@@ -189,6 +233,10 @@ async def require_auth(request: Request, call_next):  # type: ignore[no-untyped-
     )
 
 
+# Added after require_auth, so it is the outer layer and also covers 401/403s.
+app.add_middleware(SecurityHeadersMiddleware)
+
+
 def _login_page(error: str = "") -> str:
     err = f'<p class="flash flash-error">{error}</p>' if error else ""
     return f"""<!DOCTYPE html>
@@ -201,10 +249,10 @@ def _login_page(error: str = "") -> str:
 <code>~/.ray/auth_token</code> (run <code>cat ~/.ray/auth_token</code> in a CANFAR
 terminal).</p>
 {err}
-<form method="post" action="{public_path("/login")}">
+<form method="post" action="{public_path("/login")}" data-login>
 <label>Ray token <input name="token" type="password" autocomplete="current-password" required></label>
 <button class="btn btn-primary" type="submit">Sign in</button>
-</form></div></div></body></html>"""
+</form></div></div>{ui_auth_script()}</body></html>"""
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -251,6 +299,12 @@ def readyz() -> JSONResponse:
     if not head_ready():
         return JSONResponse({"ready": False, "reason": "ray head unavailable"}, status_code=503)
     return JSONResponse({"ready": True, "ray_address": ray_address()})
+
+
+@app.post("/api/v1/auth/check")
+def api_auth_check() -> JSONResponse:
+    """200 only with the token in a header (the UI's "unlock actions" check)."""
+    return JSONResponse({"ok": True})
 
 
 @app.get("/api/v1/auth/status")
@@ -645,9 +699,10 @@ def index(request: Request) -> str:
     <div class="cta-row">
       {dash_cta}
       <a class="btn" href="{p_status}" target="_blank">JSON status</a>
-      <form method="post" action="{public_path("/logout")}" style="display:inline"><button class="btn" type="submit">Sign out</button></form>
+      <form method="post" action="{public_path("/logout")}" style="display:inline" data-plain><button class="btn" type="submit">Sign out</button></form>
     </div>
   </div>
+  {unlock_bar_html(public_path("/api/v1/auth/check"))}
   {flash_html(flash, flash_msg)}
   {op_html}
   <div class="cards">
@@ -866,9 +921,12 @@ def index(request: Request) -> str:
     }} catch (e) {{ /* ignore transient poll errors */ }}
   }}
   bindCopyAuth();
-  setInterval(refresh, 4000);
+  // The page is swapped in place after actions (ui.UI_AUTH_JS): one poller.
+  if (window.__mgrPoll) clearInterval(window.__mgrPoll);
+  window.__mgrPoll = setInterval(refresh, 4000);
 }})();
 </script>
+{ui_auth_script()}
 </body></html>"""
 
 

@@ -14,6 +14,14 @@ the caller to prove it holds the cluster's Ray token, or a per-manager secret
   keyed by the token, so the token itself is never stored in the browser by
   us; the server rejects it after ``SESSION_TTL_S`` or a token rotation).
 
+Reads (GET, HEAD, OPTIONS) accept any of these. Changes (POST, PUT, PATCH,
+DELETE, including through the dashboard proxy) need the token or secret in a
+header: a contributed manager shares the origin workloads.canfar.net with every
+other contributed session, so a page from another session is same-origin and
+its requests carry our cookie. Browsers never add an Authorization header on
+their own, so a header proves the caller holds the token. The UI keeps the
+token in page memory after sign-in to send that header.
+
 ``RAY_MANAGER_AUTH=off`` disables the check (local tests only). With no token
 and no secret the manager fails closed.
 """
@@ -31,6 +39,8 @@ SESSION_COOKIE = "astroai-ray-manager"
 RAY_COOKIE = "ray-authentication-token"
 # Paths that never need auth (liveness probes and the login form itself).
 OPEN_PATHS = frozenset({"/healthz", "/readyz", "/login", "/logout"})
+# Methods a same-origin page may make with the cookie alone (they only read).
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 # UI session lifetime. The expiry is inside the signed cookie value, so an
 # old or copied cookie stops working on the server, not only in the browser.
@@ -124,18 +134,40 @@ def check_credentials(secret: str) -> bool:
     return _matches(secret.strip(), _secrets())
 
 
-def is_authenticated(headers: Mapping[str, str], cookies: Mapping[str, str]) -> bool:
+def header_authenticated(headers: Mapping[str, str]) -> bool:
+    """True when a header carries the token or secret (cookies do not count)."""
     if auth_disabled():
         return True
     secrets = _secrets()
     if not secrets:
         return False
-    for name in ("x-ray-authorization", "authorization"):
-        if _matches(_bearer(headers.get(name)), secrets):
-            return True
+    return any(
+        _matches(_bearer(headers.get(name)), secrets)
+        for name in ("x-ray-authorization", "authorization")
+    )
+
+
+def cookie_authenticated(cookies: Mapping[str, str]) -> bool:
+    secrets = _secrets()
+    if not secrets:
+        return False
     if _matches(cookies.get(RAY_COOKIE, ""), secrets):
         return True
     return _session_valid(cookies.get(SESSION_COOKIE, ""), secrets)
+
+
+def is_authenticated(headers: Mapping[str, str], cookies: Mapping[str, str]) -> bool:
+    """Header or cookie: enough for reads (see :func:`check_request`)."""
+    return header_authenticated(headers) or cookie_authenticated(cookies)
+
+
+def check_request(method: str, headers: Mapping[str, str], cookies: Mapping[str, str]) -> str:
+    """``"ok"``, ``"header-required"`` (cookie only, on a change) or ``"denied"``."""
+    if header_authenticated(headers):
+        return "ok"
+    if not cookie_authenticated(cookies):
+        return "denied"
+    return "ok" if method.upper() in SAFE_METHODS else "header-required"
 
 
 def upstream_auth_headers() -> dict[str, str]:

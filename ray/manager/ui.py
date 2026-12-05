@@ -307,4 +307,179 @@ form.inline { display: inline; margin: 0; }
 .btn-sm { padding: 0.3rem 0.65rem; font-size: 0.82rem; }
 fieldset[disabled] { opacity: 0.55; pointer-events: none; }
 fieldset[disabled] .create-hint { opacity: 1; pointer-events: auto; }
+.unlock { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; margin: 0 0 1rem; }
+.unlock[hidden], #unlocked-note[hidden] { display: none; }
 """
+
+
+# Actions (POST) need the Ray token in a header: the manager refuses the cookie
+# alone for changes (a contributed session shares its origin with every other
+# contributed session). This script keeps the token in page memory only (never
+# localStorage, sessionStorage or a cookie), sends it as X-Ray-Authorization on
+# every POST form, and swaps in the returned page instead of navigating, so
+# the token survives actions. A reload forgets it: unlock again.
+UI_AUTH_JS = r"""
+(function () {
+  if (window.__mgrAuth) return;
+  let token = "";
+  let pending = null;
+  window.__mgrAuth = { unlocked: function () { return !!token; } };
+
+  function render() {
+    const bar = document.getElementById("unlock-bar");
+    const note = document.getElementById("unlocked-note");
+    if (bar) bar.hidden = !!token;
+    if (note) note.hidden = !token;
+  }
+
+  function flash(kind, message) {
+    const wrap = document.querySelector(".wrap");
+    if (!wrap) return;
+    let el = document.getElementById("auth-flash");
+    if (!el) {
+      el = document.createElement("p");
+      el.id = "auth-flash";
+      el.setAttribute("role", "alert");
+      const top = wrap.querySelector(".topbar");
+      wrap.insertBefore(el, top ? top.nextSibling : wrap.firstChild);
+    }
+    el.className = "flash flash-" + kind;
+    el.textContent = message;
+  }
+
+  function restore(form) {
+    form.querySelectorAll("button[type=submit]").forEach(function (b) {
+      b.disabled = false;
+      if (b.dataset.label) b.textContent = b.dataset.label;
+    });
+  }
+
+  // Replace the page with a fetched one; run its scripts (except this one).
+  function adopt(html, url) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    document.title = doc.title;
+    document.body.replaceChildren.apply(document.body, Array.from(doc.body.childNodes));
+    document.body.querySelectorAll("script").forEach(function (old) {
+      if (old.hasAttribute("data-mgr-auth")) return;
+      const s = document.createElement("script");
+      s.textContent = old.textContent;
+      old.replaceWith(s);
+    });
+    if (url) history.replaceState(null, "", url);
+    render();
+  }
+
+  function formBody(form) {
+    return new URLSearchParams(new FormData(form));
+  }
+
+  async function send(form) {
+    const resp = await fetch(form.action, {
+      method: "POST",
+      body: formBody(form),
+      credentials: "same-origin",
+      headers: { "X-Ray-Authorization": "Bearer " + token, "Accept": "text/html" },
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      token = "";
+      render();
+      restore(form);
+      flash("error", "The token was refused. Unlock actions again.");
+      return;
+    }
+    const ctype = resp.headers.get("content-type") || "";
+    if (ctype.indexOf("text/html") >= 0) {
+      adopt(await resp.text(), resp.url);
+      return;
+    }
+    restore(form);
+    flash(resp.ok ? "ok" : "error", (await resp.text()).slice(0, 400));
+  }
+
+  async function login(form) {
+    const value = (form.querySelector("input[name=token]") || {}).value || "";
+    const resp = await fetch(form.action, {
+      method: "POST",
+      body: formBody(form),
+      credentials: "same-origin",
+      headers: { "Accept": "text/html" },
+    });
+    if (resp.ok) token = value.trim();
+    adopt(await resp.text(), resp.ok ? resp.url : null);
+  }
+
+  async function unlock(form) {
+    const input = form.querySelector("input[name=token]");
+    const value = ((input && input.value) || "").trim();
+    const resp = await fetch(form.action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Ray-Authorization": "Bearer " + value },
+    });
+    if (!resp.ok) {
+      restore(form);
+      flash("error", "That is not this cluster's token.");
+      return;
+    }
+    token = value;
+    form.reset();
+    restore(form);
+    render();
+    const next = pending;
+    pending = null;
+    if (next) await send(next);
+    else flash("ok", "Actions unlocked for this page.");
+  }
+
+  // Capture: remember button labels before inline handlers change them.
+  document.addEventListener("submit", function (e) {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    form.querySelectorAll("button[type=submit]").forEach(function (b) {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+    });
+  }, true);
+
+  document.addEventListener("submit", function (e) {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return;
+    if (form.hasAttribute("data-plain") || e.defaultPrevented) return;
+    e.preventDefault();
+    let job;
+    if (form.hasAttribute("data-login")) job = login(form);
+    else if (form.hasAttribute("data-unlock")) job = unlock(form);
+    else if (!token) {
+      pending = form;
+      restore(form);
+      flash("warn", "Paste the Ray token (cat ~/.ray/auth_token) to run this action.");
+      const input = document.querySelector("#unlock-bar input[name=token]");
+      if (input) input.focus();
+      return;
+    } else job = send(form);
+    job.catch(function (err) {
+      restore(form);
+      flash("error", "Request failed: " + err);
+    });
+  });
+
+  document.addEventListener("DOMContentLoaded", render);
+  render();
+})();
+"""
+
+
+def ui_auth_script() -> str:
+    return f"<script data-mgr-auth>{UI_AUTH_JS}</script>"
+
+
+def unlock_bar_html(check_action: str) -> str:
+    """Token field that unlocks actions for this page (kept in memory only)."""
+    action = html.escape(check_action)
+    return (
+        f'<form id="unlock-bar" class="unlock" data-unlock method="post" action="{action}">'
+        '<label>Ray token (actions only)<input name="token" type="password" '
+        'autocomplete="current-password" required></label>'
+        '<button class="btn" type="submit">Unlock actions</button>'
+        '<span class="muted">Kept in this page only; a reload forgets it.</span></form>'
+        '<p id="unlocked-note" class="muted" hidden>Actions unlocked for this page.</p>'
+    )
