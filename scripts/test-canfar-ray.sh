@@ -1,15 +1,34 @@
 #!/bin/bash -e
-# Milestone B smoke test on CANFAR: contributed ray-manager + worker via session API.
+# Ray on live CANFAR. Two modes:
+#
+#   headless (default) — the way sessions use Ray: a driver headless session
+#     (base:<tag>) runs scripts/lib/canfar-ray-headless-check.sh, which starts
+#     the cluster with `canfar-lab cluster start --mode headless`, reaches the
+#     head on its pod IP with the Ray token, checks Studio's /ray/ route and
+#     runs a job that Ray's autoscaler must add worker sessions for (1 node;
+#     2 nodes plus idle scale-down to zero with CANFAR_RAY_AUTOSCALING=1).
+#     The test refuses to run while you have a ray-manager session: starting
+#     another cluster would replace it.
+#   contributed (CANFAR_RAY_MANAGER_MODE=contributed, a GPU run, or
+#     RAY_MANAGER_URL) — the manager web UI/API over its Skaha URL and the
+#     fixed "create N workers" flow, or its autoscaler proof.
+#
+# Cleanup deletes only what this run created: its driver/bootstrap sessions,
+# the manager it started and that cluster's ray-as-* workers. A manager given
+# by RAY_MANAGER_URL is never stopped; only a cluster this run created on it.
 #
 # Requires: canfar CLI authenticated (canfar auth login) with config on /arc/home
-# so the manager session inherits credentials.
+# so the manager session inherits credentials; vcp (headless mode, and the
+# token / cluster config in contributed mode).
 #
 # Usage:
 #   ./scripts/test-canfar-ray.sh [tag]
+#   CANFAR_RAY_MANAGER_MODE=contributed ./scripts/test-canfar-ray.sh [tag]
 #   RAY_MANAGER_URL=https://.../session/contributed/xyz ./scripts/test-canfar-ray.sh
 #
 # Environment:
 #   REGISTRY, OWNER, CANFAR_TEST_TIMEOUT (default 1800)
+#   CANFAR_RAY_MANAGER_MODE — headless (default) or contributed
 #   CANFAR_REGISTRY__* / REGISTRY_USER — Harbor pull for worker image (see test-canfar.sh)
 #   CANFAR_RAY_GPUS (default 0) — set to 1 for GPU worker test
 #   CANFAR_RAY_WORKER_COUNT (default 2, or 1 when CANFAR_RAY_GPUS=1)
@@ -61,7 +80,21 @@ SESSION_NAME="${TEST_PREFIX}-mgr-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
 # and this run's autoscaler workers (never other runs or the user's jobs).
 RUN_NAMES=("${SESSION_NAME}")
 MANAGER_URL="${RAY_MANAGER_URL:-}"
+MODE="${CANFAR_RAY_MANAGER_MODE:-headless}"
+# GPU runs use the fixed-workers flow; a given manager URL is a contributed one.
+if [[ -n "${MANAGER_URL}" || "${CANFAR_RAY_GPUS}" != "0" ]]; then
+    MODE=contributed
+fi
 SESSION_ID=""
+# Set once this run has created something on a manager it does not own
+# (RAY_MANAGER_URL): only that cluster is stopped on exit.
+CLUSTER_CREATED=0
+# Headless: set when no ray-manager session existed before this run, so the
+# one `canfar-lab cluster start` creates is ours to delete.
+HEADLESS_MANAGER_OURS=0
+DRIVER_ARC_DIR=""
+DRIVER_FILES=()
+DRIVER_ID=""
 FAILURES=0
 PREFLIGHT_PENDING_HANG=0
 
@@ -211,16 +244,22 @@ print(json.dumps({
     "updated_at": now,
 }, indent=1))
 PY
-    ACTIVE_BACKUP="${WORK_DIR}/active.orig"
-    if ! "${VCP}" --cert "${CERT}" "${arc_root}/active" "${ACTIVE_BACKUP}" >/dev/null 2>&1; then
-        ACTIVE_BACKUP="none"
-    fi
+    backup_active_pointer
     printf '%s\n' "${CLUSTER_NAME}" > "${WORK_DIR}/active"
     "${HOME}/cadcenv/bin/vmkdir" --cert "${CERT}" -p "${arc_root}/clusters/${CLUSTER_NAME}" >/dev/null 2>&1 || true
     "${VCP}" --cert "${CERT}" "${cfg}" "${arc_root}/clusters/${CLUSTER_NAME}/cluster.json" \
         && "${VCP}" --cert "${CERT}" "${WORK_DIR}/active" "${arc_root}/active" \
         || { echo "Could not write the cluster config to /arc." >&2; return 1; }
     echo "Cluster config ${CLUSTER_NAME} installed on /arc (pool cpu: flexible ${RAY_AUTOSCALING_CORES}c/${RAY_AUTOSCALING_RAM_GB}G, max ${RAY_AUTOSCALING_MAX_WORKERS}, idle ${RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES}m)."
+}
+
+backup_active_pointer() {
+    [[ -z "${ACTIVE_BACKUP}" ]] || return 0
+    ACTIVE_BACKUP="${WORK_DIR}/active.orig"
+    if ! "${VCP}" --cert "${CERT}" "arc:home/$(arc_user)/.canfar/lab/ray/active" "${ACTIVE_BACKUP}" \
+        >/dev/null 2>&1; then
+        ACTIVE_BACKUP="none"
+    fi
 }
 
 restore_cluster_pointer() {
@@ -476,13 +515,35 @@ for row in rows:
 " "${match_key}" "${match_val}" "${want_field}" || true
 }
 
+# Stop what this run started on the manager: everything when this run created
+# the manager; on a given manager (RAY_MANAGER_URL) only the cluster this run
+# created, never its other workers or orphans.
+stop_our_cluster() {
+    [[ -n "${MANAGER_URL:-}" ]] || return 0
+    if [[ -z "${RAY_MANAGER_URL:-}" ]]; then
+        api_curl -X POST "${MANAGER_URL}/api/v1/cluster/stop" 2>/dev/null || true
+        api_curl -X POST "${MANAGER_URL}/api/v1/cluster/clean-orphans" >/dev/null 2>&1 || true
+        api_curl -X POST "${MANAGER_URL}/api/v1/workers/destroy-all" 2>/dev/null || true
+    elif [[ "${CLUSTER_CREATED}" == "1" ]]; then
+        api_curl -X POST "${MANAGER_URL}/api/v1/cluster/stop" 2>/dev/null || true
+        CLUSTER_CREATED=0
+    fi
+}
+
 cleanup() {
     if [[ -n "${MANAGER_URL:-}" ]]; then
         echo ""
-        echo "Stopping cluster / cleaning orphans (best effort)..."
-        api_curl -X POST "${MANAGER_URL}/api/v1/cluster/stop" >/dev/null 2>&1 || true
-        api_curl -X POST "${MANAGER_URL}/api/v1/cluster/clean-orphans" >/dev/null 2>&1 || true
-        api_curl -X POST "${MANAGER_URL}/api/v1/workers/destroy-all" >/dev/null 2>&1 || true
+        echo "Stopping what this run started on the manager (best effort)..."
+        stop_our_cluster >/dev/null 2>&1
+    fi
+    if [[ -n "${DRIVER_ARC_DIR}" ]]; then
+        for f in "${DRIVER_FILES[@]}"; do
+            "${HOME}/cadcenv/bin/vrm" --cert "${CERT}" "${DRIVER_ARC_DIR}/${f}" >/dev/null 2>&1 || true
+        done
+        "${HOME}/cadcenv/bin/vrmdir" --cert "${CERT}" "${DRIVER_ARC_DIR}" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "${DRIVER_ID}" ]]; then
+        canfar delete --force "${DRIVER_ID}" >/dev/null 2>&1 || true
     fi
     if [[ -n "${SESSION_ID}" && -z "${RAY_MANAGER_URL:-}" ]]; then
         echo ""
@@ -493,7 +554,8 @@ cleanup() {
     rm -rf "${WORK_DIR}"
     # Prune leftover sessions of THIS run only (never the user's other work).
     canfar ps -a -o json 2>/dev/null \
-        | RUN_NAMES="$(printf '%s\n' "${RUN_NAMES[@]}")" CLUSTER_NAME="${CLUSTER_NAME}" python3 -c "
+        | RUN_NAMES="$(printf '%s\n' "${RUN_NAMES[@]}")" CLUSTER_NAME="${CLUSTER_NAME}" \
+          OUR_MANAGER="$([[ "${HEADLESS_MANAGER_OURS}" == "1" ]] && echo raymgr)" python3 -c "
 import json, sys
 raw = sys.stdin.read()
 for m in ('[', '{'):
@@ -509,6 +571,9 @@ if isinstance(rows, dict):
     rows = [rows]
 import os, re
 names = set(filter(None, os.environ['RUN_NAMES'].splitlines()))
+# The headless manager \`canfar-lab cluster start\` created (none existed before).
+if os.environ.get('OUR_MANAGER'):
+    names.add(os.environ['OUR_MANAGER'])
 # Workers of this run's cluster and its one pool (cpu), anchored so cluster
 # 'a' never matches cluster 'a-b'.
 worker = re.compile(r'^ray-as-' + re.escape(os.environ['CLUSTER_NAME']) + r'-cpu-s\d+-\d+(-r\d+)?(-\d+)?$')
@@ -521,6 +586,33 @@ print(' '.join(ids))
 " 2>/dev/null | xargs -r canfar delete --force 2>/dev/null || true
 }
 trap cleanup EXIT
+
+count_workers() {  # ray-as-<cluster>-* sessions Running or Pending
+    canfar ps -o json 2>/dev/null | CLUSTER_NAME="${CLUSTER_NAME}" python3 -c "
+import json, os, sys
+try:
+    rows = json.load(sys.stdin)
+except Exception:
+    rows = []
+rows = rows if isinstance(rows, list) else [rows]
+p = 'ray-as-' + os.environ['CLUSTER_NAME'] + '-'
+print(sum(1 for r in rows if str(r.get('name') or '').startswith(p) and r.get('status') in ('Running', 'Pending')))
+" 2>/dev/null || echo 0
+}
+
+# Sessions named raymgr (the manager `canfar-lab cluster start` creates) that
+# are Running or Pending.
+count_managers() {
+    canfar ps -o json 2>/dev/null | python3 -c "
+import json, sys
+try:
+    rows = json.load(sys.stdin)
+except Exception:
+    print('?'); raise SystemExit(0)
+rows = rows if isinstance(rows, list) else [rows]
+print(sum(1 for r in rows if r.get('name') == 'raymgr' and r.get('status') in ('Running', 'Pending')))
+" 2>/dev/null || echo '?'
+}
 
 if ! command -v canfar >/dev/null 2>&1; then
     echo "canfar CLI not found." >&2
@@ -548,6 +640,113 @@ elif [[ -z "${CANFAR_REGISTRY__USERNAME:-}" || -z "${CANFAR_REGISTRY__SECRET:-}"
     echo "Set CANFAR_REGISTRY__* or docker login ${REGISTRY}" >&2
 else
     echo "Warning: registry bootstrap skipped/failed — relying on existing /arc/home canfar config." >&2
+fi
+
+# ---------------------------------------------------------------------------
+# Headless (default): everything that must reach the head runs inside CANFAR.
+# ---------------------------------------------------------------------------
+run_headless() {
+    local user arc_dir driver_name create_out status="" seen=0
+    user="$(arc_user)"
+    [[ -n "${user}" ]] || { echo "Set CANFAR_ARC_USER (cannot derive the /arc user)." >&2; return 1; }
+    [[ -x "${VCP}" ]] || { echo "vcp not found at ${VCP} (set VCP)." >&2; return 1; }
+    local managers
+    managers="$(count_managers)"
+    if [[ "${managers}" != "0" ]]; then
+        echo "A ray-manager session (raymgr) is already running or pending (count: ${managers})." >&2
+        echo "Starting a test cluster would replace it. Stop it first (canfar lab cluster stop)," >&2
+        echo "or test a contributed manager with RAY_MANAGER_URL." >&2
+        return 1
+    fi
+    HEADLESS_MANAGER_OURS=1
+    backup_active_pointer
+
+    local nodes=1
+    [[ "${CANFAR_RAY_AUTOSCALING}" == "1" ]] && nodes=2
+    echo "CANFAR Ray headless test"
+    echo "  images:  ${REGISTRY}/${OWNER}/{base,ray-manager,ray-worker}:${TAG}"
+    echo "  cluster: ${CLUSTER_NAME} (pool cpu ${RAY_AUTOSCALING_CORES}c/${RAY_AUTOSCALING_RAM_GB}G, max ${RAY_AUTOSCALING_MAX_WORKERS}; job needs ${nodes} node(s))"
+
+    # The driver and this checkout's Studio proxy go to /arc next to the
+    # cluster state; removed on exit.
+    arc_dir="arc:home/${user}/.canfar/lab/ray/test-${RUN_STAMP}-$$"
+    local here src
+    here="$(cd "$(dirname "$0")" && pwd)"
+    "${HOME}/cadcenv/bin/vmkdir" --cert "${CERT}" -p "${arc_dir}" >/dev/null 2>&1 \
+        || { echo "Could not create ${arc_dir}." >&2; return 1; }
+    DRIVER_ARC_DIR="${arc_dir}"
+    for src in lib/canfar-ray-headless-check.sh lib/studio-canfar-proxy.py lib/session_title.py \
+               lib/ray_head.py ../config/studio-tabs.json; do
+        "${VCP}" --cert "${CERT}" "${here}/${src}" "${arc_dir}/${src##*/}" >/dev/null \
+            || { echo "Could not copy ${src} to /arc." >&2; return 1; }
+        DRIVER_FILES+=("${src##*/}")
+    done
+
+    driver_name="${TEST_PREFIX}-drv-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    RUN_NAMES+=("${driver_name}")
+    create_out="$(canfar create --name "${driver_name}" --cpu 1 --memory 2 "${PRIVATE[@]}" \
+        -e "CLUSTER_NAME=${CLUSTER_NAME}" -e "RAY_IMAGE_TAG=${TAG}" -e "JOB_NODES=${nodes}" \
+        -e "POOL_CORES=${RAY_AUTOSCALING_CORES}" -e "POOL_RAM_GB=${RAY_AUTOSCALING_RAM_GB}" \
+        -e "POOL_MAX=${RAY_AUTOSCALING_MAX_WORKERS}" -e "IDLE_MINUTES=${RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES}" \
+        headless "${REGISTRY}/${OWNER}/base:${TAG}" \
+        -- bash "/arc/home/${user}/.canfar/lab/ray/${arc_dir##*/}/canfar-ray-headless-check.sh" 2>&1)" || {
+        echo "${create_out}" >&2
+        return 1
+    }
+    DRIVER_ID="$(printf '%s\n' "${create_out}" | sed -n 's/.*(ID:[[:space:]]*\([^)]*\)).*/\1/p' | awk '{print $1}')"
+    [[ -n "${DRIVER_ID}" ]] || DRIVER_ID="$(canfar_ps_field name "${driver_name}" id)"
+    [[ -n "${DRIVER_ID}" ]] || { echo "Could not parse the driver session ID." >&2; return 1; }
+    echo "Driver session ${DRIVER_ID}; its CHECK lines follow."
+
+    local deadline=$((SECONDS + TIMEOUT)) logs=""
+    while (( SECONDS < deadline )); do
+        status="$(canfar_ps_field id "${DRIVER_ID}" status)"
+        logs="$(canfar logs "${DRIVER_ID}" 2>/dev/null || true)"
+        local lines
+        lines="$(grep -E '^(CHECK|driver:|DRIVER)' <<< "${logs}" || true)"
+        if [[ -n "${lines}" ]]; then
+            tail -n +"$((seen + 1))" <<< "${lines}"
+            seen="$(wc -l <<< "${lines}")"
+        fi
+        grep -q '^DRIVER DONE' <<< "${logs}" && break
+        [[ "${status}" =~ ^(Succeeded|Completed|Failed|Error)$ ]] && break
+        sleep 20
+    done
+    if ! grep -q '^DRIVER DONE' <<< "${logs}"; then
+        echo "  FAIL driver did not finish (status ${status:-timeout}); last log lines:" >&2
+        tail -30 <<< "${logs}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    FAILURES=$((FAILURES + $(grep -c '^CHECK FAIL' <<< "${logs}" || true)))
+
+    if [[ "${CANFAR_RAY_AUTOSCALING}" == "1" ]]; then
+        echo "Waiting for idle scale-down (idle_timeout=${RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES}m)..."
+        local left=1
+        deadline=$((SECONDS + 240 + RAY_AUTOSCALING_IDLE_TIMEOUT_MINUTES * 180))
+        while (( SECONDS < deadline )); do
+            left="$(count_workers)"
+            [[ "${left}" -eq 0 ]] && break
+            sleep 15
+        done
+        if [[ "${left}" -eq 0 ]]; then
+            echo "  ok  autoscaler idle-scaled ray-as-${CLUSTER_NAME}-* workers to zero"
+        else
+            echo "  FAIL ${left} ray-as-${CLUSTER_NAME}-* worker(s) still up after the idle budget" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+    fi
+    return 0
+}
+
+if [[ "${MODE}" == "headless" ]]; then
+    run_headless || FAILURES=$((FAILURES + 1))
+    echo ""
+    if [[ "${FAILURES}" -eq 0 ]]; then
+        echo "CANFAR Ray headless test passed$([[ "${CANFAR_RAY_AUTOSCALING}" == "1" ]] && echo " (2-node scale-up + idle scale-down)")."
+        exit 0
+    fi
+    echo "CANFAR Ray headless test failed (${FAILURES} failure(s))." >&2
+    exit 1
 fi
 
 if ! clear_sticky_autoscaler_env; then
@@ -740,19 +939,6 @@ if [[ "${CANFAR_RAY_AUTOSCALING}" == "1" ]]; then
         FAILURES=$((FAILURES + 1))
     fi
 
-    count_workers() {  # ray-as-<cluster>-* sessions Running or Pending
-        canfar ps -o json 2>/dev/null | CLUSTER_NAME="${CLUSTER_NAME}" python3 -c "
-import json, os, sys
-try:
-    rows = json.load(sys.stdin)
-except Exception:
-    rows = []
-rows = rows if isinstance(rows, list) else [rows]
-p = 'ray-as-' + os.environ['CLUSTER_NAME'] + '-'
-print(sum(1 for r in rows if str(r.get('name') or '').startswith(p) and r.get('status') in ('Running', 'Pending')))
-" 2>/dev/null || echo 0
-    }
-
     echo ""
     echo "Submitting a job whose tasks need 2 worker nodes..."
     # The head schedules 0 CPUs and each worker has RAY_AUTOSCALING_CORES, so
@@ -857,6 +1043,14 @@ for n, p in (a.get('pools') or {}).items():
     fi
     CLUSTER_JSON="$(api_curl "${MANAGER_URL}/api/v1/status" 2>/dev/null || true)"
 else
+    if [[ -n "${RAY_MANAGER_URL:-}" ]]; then
+        PHASE_NOW="$(api_curl "${MANAGER_URL}/api/v1/status" 2>/dev/null | python3 -c "import json,sys; print((json.load(sys.stdin).get('cluster') or {}).get('phase') or '')" 2>/dev/null || true)"
+        if [[ -n "${PHASE_NOW}" && ! "${PHASE_NOW}" =~ ^(Stopped|Failed|Idle|None)$ ]]; then
+            echo "The manager at RAY_MANAGER_URL already runs a cluster (phase ${PHASE_NOW}); not replacing it." >&2
+            exit 1
+        fi
+    fi
+    CLUSTER_CREATED=1
     CLUSTER_ACCEPT="$(api_curl -o /dev/null -w '%{http_code}' -X POST "${MANAGER_URL}/api/v1/cluster/create?async=1" \
         -H 'Content-Type: application/json' \
         -d "{\"name\":\"canfar-ray-test\",\"worker_count\":${CANFAR_RAY_WORKER_COUNT},\"cores\":1,\"ram_gb\":4,\"gpus\":${CANFAR_RAY_GPUS},\"min_joined\":${CANFAR_RAY_MIN_JOINED},\"partial_policy\":\"accept_partial\",\"require_preflight\":${PREFLIGHT_REQUIRED}}" 2>/dev/null || true)"
@@ -903,12 +1097,8 @@ sys.exit(0 if gpu_total >= float('${CANFAR_RAY_GPUS}') else 1)
 fi
 
 echo ""
-echo "Stopping cluster..."
-api_curl -X POST "${MANAGER_URL}/api/v1/cluster/stop" | python3 -m json.tool || true
-
-echo ""
-echo "Destroying any remaining workers..."
-api_curl -X POST "${MANAGER_URL}/api/v1/workers/destroy-all" | python3 -m json.tool || true
+echo "Stopping what this run started..."
+stop_our_cluster | python3 -m json.tool 2>/dev/null || true
 
 echo ""
 echo ""

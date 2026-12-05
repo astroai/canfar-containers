@@ -85,7 +85,7 @@ help:
 	@echo "  make test-agent-local       agent command matrix (all session images)"
 	@echo "  make test-ray [SMOKE=1]     Ray container + local cluster + UI"
 	@echo "  make test-canfar | test-canfar-agents | test-canfar-session"
-	@echo "  make test-canfar-ray | test-canfar-ray-gpu | test-canfar-ray-autoscale"
+	@echo "  make test-canfar-ray | test-canfar-ray-autoscale | test-canfar-ray-contributed | test-canfar-ray-gpu"
 	@echo "  make test-host              docker-free host self-checks"
 	@echo ""
 	@echo "Lint / sync"
@@ -320,7 +320,7 @@ test-base-local: ## run every base CLI for real (not just command -v)
 # ---------------------------------------------------------------------------
 
 .PHONY: test-canfar test-canfar-agents test-canfar-session
-.PHONY: test-canfar-ray test-canfar-ray-gpu test-canfar-ray-autoscale
+.PHONY: test-canfar-ray test-canfar-ray-contributed test-canfar-ray-gpu test-canfar-ray-autoscale
 
 test-canfar:
 	./scripts/test-canfar.sh $(or $(IMAGE),base) $(TAG)
@@ -333,17 +333,21 @@ test-canfar-session: ## post-push: Running + connectURL HTTP + log fatal scan
 	chmod +x scripts/test-canfar-session.sh
 	./scripts/test-canfar-session.sh $(or $(IMAGE),terminal) $(TAG)
 
-test-canfar-ray: ## CANFAR manager UI + 2-worker cluster lifecycle
+test-canfar-ray: ## CANFAR headless cluster: lab start, pod IP + token, Studio /ray/, 1-node autoscaled job
 	chmod +x scripts/test-canfar-ray.sh
 	./scripts/test-canfar-ray.sh $(TAG)
+
+test-canfar-ray-contributed: ## CANFAR contributed manager UI/API + fixed 2-worker cluster
+	chmod +x scripts/test-canfar-ray.sh
+	CANFAR_RAY_MANAGER_MODE=contributed ./scripts/test-canfar-ray.sh $(TAG)
 
 test-canfar-ray-gpu: ## CANFAR 1-worker cluster with gpu=1
 	chmod +x scripts/test-canfar-ray.sh
 	CANFAR_RAY_GPUS=1 CANFAR_RAY_WORKER_COUNT=1 CANFAR_RAY_MIN_JOINED=1 \
 		./scripts/test-canfar-ray.sh $(TAG)
 
-test-canfar-ray-autoscale: ## CANFAR Ray autoscaler: cluster config on /arc, join, 2-node job, scale-down
-	chmod +x scripts/test-canfar-ray.sh scripts/bootstrap-ray-manager-env.sh
+test-canfar-ray-autoscale: ## CANFAR headless cluster: 2-node autoscaled job, idle scale-down to zero
+	chmod +x scripts/test-canfar-ray.sh
 	CANFAR_RAY_AUTOSCALING=1 ./scripts/test-canfar-ray.sh $(TAG)
 
 # ---------------------------------------------------------------------------
