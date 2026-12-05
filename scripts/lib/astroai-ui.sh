@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Terminal colour helpers for astroai-* commands.
 # Respects NO_COLOR and ASTROAI_UI_PLAIN; disabled when not attached to a TTY.
 

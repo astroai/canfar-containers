@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Show /opt/astroai/whats-new.txt once per note id, on an interactive terminal.
 # The stamp lives under ~/.canfar/lab (persistent /arc/home on CANFAR).
 # Non-interactive shells, including session startup, do not print or stamp,

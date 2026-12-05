@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Skaha reverse-proxy path helpers (sourced, not executed).
 
 # Echo base URL path for Jupyter / marimo (no trailing slash), or empty if local.

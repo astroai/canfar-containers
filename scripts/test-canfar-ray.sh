@@ -160,7 +160,8 @@ clear_sticky_autoscaler_env() {
         return 0
     fi
     local env_path="/arc/home/${user}/.config/canfar/lab/ray-manager.env"
-    local bootstrap_name="${TEST_PREFIX}-asoff-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    local bootstrap_name
+    bootstrap_name="${TEST_PREFIX}-asoff-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
     RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     echo "Clearing leftover ${env_path} (autoscaler off for this run)..."
@@ -297,7 +298,8 @@ bootstrap_canfar_registry_on_arc() {
         return 1
     fi
 
-    local bootstrap_name="${TEST_PREFIX}-regcfg-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    local bootstrap_name
+    bootstrap_name="${TEST_PREFIX}-regcfg-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
     RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     local registry_url="${CANFAR_REGISTRY__URL:-https://${REGISTRY}}"

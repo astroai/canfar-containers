@@ -89,7 +89,7 @@ help:
 	@echo "  make test-host              docker-free host self-checks"
 	@echo ""
 	@echo "Lint / sync"
-	@echo "  make lint                   lint-doc-quota + test-host"
+	@echo "  make lint                   lint-doc-quota + lint-shell + test-host"
 	@echo "  make sync-marimo-starter | sync-notebook-starters | lint-doc-quota"
 	@echo ""
 	@echo "  make clean | clean-all"
@@ -371,7 +371,7 @@ test-canfar-ray-autoscale: ## CANFAR headless cluster: 2-node autoscaled job, id
 # Clean / lint
 # ---------------------------------------------------------------------------
 
-.PHONY: clean clean-all lint-doc-quota lint ray-launch harbor-cleanup
+.PHONY: clean clean-all lint-doc-quota lint-shell lint ray-launch harbor-cleanup
 
 harbor-cleanup: ## Harbor GC: keep this+prior YY.MM + latest (DRY_RUN=1 to preview)
 	@chmod +x scripts/harbor-cleanup.sh
@@ -395,12 +395,14 @@ lint-doc-quota: ## forbid test-canfar.sh from reintroducing the false 'headless 
 	chmod +x scripts/lint-doc-quota.sh
 	./scripts/lint-doc-quota.sh
 
-test-host: ## docker-free checks (selfchecks + agent-wizard unit tests)
-	chmod +x scripts/peek_selfcheck.sh scripts/osc52_copy_selfcheck.sh scripts/lib/test_astroai_boot_log.sh scripts/lib/test_astroai_whats_new.sh
+test-host: ## docker-free checks (selfchecks, session shell, proxies, agent-wizard)
+	chmod +x scripts/peek_selfcheck.sh scripts/osc52_copy_selfcheck.sh scripts/lib/test_astroai_boot_log.sh \
+		scripts/lib/test_astroai_whats_new.sh scripts/lib/test_session_shell.sh
 	./scripts/peek_selfcheck.sh
 	./scripts/osc52_copy_selfcheck.sh
 	./scripts/lib/test_astroai_boot_log.sh
 	./scripts/lib/test_astroai_whats_new.sh
+	./scripts/lib/test_session_shell.sh
 	python3 scripts/lib/test_agent_wizard_verbs.py
 	python3 scripts/lib/test_orx_canfar_proxy.py
 	python3 scripts/lib/test_studio_canfar_proxy.py
@@ -409,12 +411,24 @@ test-host: ## docker-free checks (selfchecks + agent-wizard unit tests)
 	python3 scripts/lib/test_astroai_html_proxy.py
 	python3 scripts/lib/test_session_title.py
 	python3 scripts/lib/test_canfar_marimo_env.py
+	uvx --quiet --with pytest pytest -q scripts/lib/test_ipython_kernel_config.py \
+		scripts/lib/test_openscience_canfar_proxy.py scripts/lib/test_openscience_wrapper.py
 	@! grep -F '[AstroAI]' config/starship.toml
 	@! grep -E 'format = "in ' config/starship.toml
 	@grep -q 'disabled = true' config/starship.toml
 
-lint: ## doc-quota guard + docker-free host tests
+# Warnings and errors only. SC2034 (unused: often read by a sourcing script),
+# SC2088 (literal ~ in messages) and SC2120 (optional args) are noise here.
+SHELL_SCRIPTS = scripts/*.sh scripts/lib/*.sh ray/worker/*.sh dockerfiles/improc/*.sh \
+	scripts/peek scripts/osc52-copy
+lint-shell: ## shellcheck the shell scripts (skipped when shellcheck is not installed)
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		shellcheck -S warning -e SC2034,SC2088,SC2120 -x $(SHELL_SCRIPTS) && echo "shellcheck OK"; \
+	else echo "lint-shell: shellcheck not installed, skipped"; fi
+
+lint: ## doc-quota guard + shellcheck + docker-free host tests
 	$(MAKE) lint-doc-quota
+	$(MAKE) lint-shell
 	$(MAKE) test-host
 
 ray-launch:
