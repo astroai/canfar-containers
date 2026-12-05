@@ -198,11 +198,16 @@ _start_tool() {
         jupyter)
             # Image config comes from /etc/jupyter (system path); the user's own
             # ~/.jupyter settings and workspaces carry over between sessions.
+            # No token here, so Jupyter's own same-origin checks stay on: the
+            # image config allows any Origin and skips XSRF (notebook images),
+            # which would let another site open kernels with the user's cookie.
+            # The proxy forwards the browser's Host, so same-origin passes.
             mkdir -p "${_dsh_state}/jupyter-runtime"
             (cd "${SRCDIR}" && JUPYTER_RUNTIME_DIR="${_dsh_state}/jupyter-runtime" \
                 exec setsid jupyter lab --ip 127.0.0.1 \
                 --port "${ASTROAI_JUPYTER_PORT}" --no-browser --ServerApp.token='' \
                 --ServerApp.password='' --ServerApp.allow_remote_access=True \
+                --ServerApp.allow_origin='' --ServerApp.disable_check_xsrf=False \
                 --ServerApp.base_url="${_base}/jupyter/" --ServerApp.root_dir=/ \
                 --ServerApp.preferred_dir="${SRCDIR}" --ServerApp.log_level=WARN) >>"${log}" 2>&1 &
             ;;
