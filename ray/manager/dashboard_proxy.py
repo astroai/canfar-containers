@@ -19,6 +19,8 @@ from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+import auth
+
 DASHBOARD_PREFIX = "/dashboard"
 _HOP_BY_HOP = frozenset(
     {
@@ -38,6 +40,8 @@ _HOP_BY_HOP = frozenset(
 
 def dashboard_upstream() -> str:
     host = os.environ.get("RAY_DASHBOARD_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    if host == "0.0.0.0":
+        host = "127.0.0.1"
     port = os.environ.get("RAY_DASHBOARD_PORT", "8265").strip() or "8265"
     return f"http://{host}:{port}"
 
@@ -49,25 +53,34 @@ def dashboard_ws_upstream() -> str:
 def dashboard_ready(timeout: float = 1.5) -> bool:
     try:
         with httpx.Client(timeout=timeout) as client:
-            resp = client.get(f"{dashboard_upstream()}/")
+            resp = client.get(f"{dashboard_upstream()}/", headers=auth.upstream_auth_headers())
             return resp.status_code < 500
     except (httpx.HTTPError, OSError):
         return False
 
 
+# Caller credentials stop at the proxy: the manager has already checked them
+# (auth middleware) and sends its own Ray token upstream. A CANFAR token in
+# Authorization (meant for the Skaha proxy) never reaches Ray.
+_CALLER_AUTH = frozenset({"authorization", "x-ray-authorization", "cookie"})
+
+
 def _filter_request_headers(headers: Iterable[tuple[str, str]]) -> dict[str, str]:
     out: dict[str, str] = {}
     for key, value in headers:
-        if key.lower() in _HOP_BY_HOP:
+        if key.lower() in _HOP_BY_HOP or key.lower() in _CALLER_AUTH:
             continue
         out[key] = value
+    out.update(auth.upstream_auth_headers())
     return out
 
 
 def _filter_response_headers(headers: httpx.Headers) -> dict[str, str]:
     out: dict[str, str] = {}
     for key, value in headers.items():
-        if key.lower() in _HOP_BY_HOP:
+        # Ray's /api/authenticate sets ray-authentication-token=<raw token> at
+        # Path=/: on CANFAR that cookie would reach every session's server.
+        if key.lower() in _HOP_BY_HOP or key.lower() == "set-cookie":
             continue
         out[key] = value
     return out
@@ -140,6 +153,10 @@ async def proxy_dashboard_http(request: Request, path: str = "") -> Response:
 
 @router.websocket(f"{DASHBOARD_PREFIX}/{{path:path}}")
 async def proxy_dashboard_ws(websocket: WebSocket, path: str = "") -> None:
+    # HTTP middleware does not see websockets: check the caller here.
+    if not auth.is_authenticated(websocket.headers, websocket.cookies):
+        await websocket.close(code=1008, reason="authentication required")
+        return
     await websocket.accept()
     target_path = _upstream_path(f"{DASHBOARD_PREFIX}/{path}" if path else f"{DASHBOARD_PREFIX}/")
     query = websocket.scope.get("query_string", b"").decode("utf-8")
@@ -154,7 +171,11 @@ async def proxy_dashboard_ws(websocket: WebSocket, path: str = "") -> None:
         return
 
     try:
-        async with websockets.connect(url, open_timeout=10) as upstream_ws:
+        extra = auth.upstream_auth_headers()
+        major = int(str(getattr(websockets, "__version__", "14")).split(".")[0] or 14)
+        header_kw = "additional_headers" if major >= 14 else "extra_headers"
+        connect = websockets.connect(url, open_timeout=10, **{header_kw: extra})
+        async with connect as upstream_ws:
 
             async def client_to_upstream() -> None:
                 try:
@@ -186,6 +207,16 @@ async def proxy_dashboard_ws(websocket: WebSocket, path: str = "") -> None:
             _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
                 task.cancel()
+            if upstream_ws.close_code is not None:
+                # Upstream closed: pass its close code on (returning without a
+                # close frame leaves the browser with 1006, abnormal closure).
+                code = upstream_ws.close_code
+                if code in (1005, 1006, 1015) or not 1000 <= code < 5000:
+                    code = 1011 if code == 1006 else 1000
+                try:
+                    await websocket.close(code=code, reason=upstream_ws.close_reason or "")
+                except Exception:  # noqa: BLE001
+                    pass
     except Exception:  # noqa: BLE001
         try:
             await websocket.close(code=1011)

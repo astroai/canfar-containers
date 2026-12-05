@@ -12,7 +12,7 @@ Operating guidance for coding agents and maintainers working in `astroai/canfar-
   - Untagged `python` stage (Python 3.13 + uv/pixi foundation). `PYTHON_VERSION` (Make/bake, default `3.13`) is the single shared CPython for `base`, `ray-worker`, `ray-manager`, `improc`, and `specproc` — one ABI, no uv-managed second interpreter (`UV_PYTHON_DOWNLOADS=never`).
   - `make build-all` publishes `base`, `improc`, `specproc`, `openscience`, `openresearch`, `ray-worker`, `ray-manager`, studios `studio` / `improc-studio` / `specproc-studio`, plus `terminal`. Per image: `make build-<name>` (also `build/<name>`). `marimo`, `vscode`, `notebook`, and `improc-` / `specproc-` `terminal` / `notebook` are buildable and not in that group (Studio covers them).
   - `studio` is the studio Dockerfile on `base`. `improc-studio` and `specproc-studio` reuse that Dockerfile with `improc` or `specproc` as the parent, and that science venv is the default Jupyter kernel and the marimo interpreter.
-  - Slim `ray-base` (not a Harbor image) → `ray-worker`; fat `base` → `ray-manager`. Both Ray images are in `build-all`.
+  - `ray-worker` and `ray-manager` are both FROM `base` and run Ray from its `/opt/canfar` (one venv, `ASTROAI_RAY_VENV`); `ray-worker` is a thin layer (scripts + entrypoint). Both Ray images are in `build-all`.
 - **Ray Stack (`ray/`):**
   - FastAPI-based Ray cluster manager app (`ray/manager/`) and worker lifecycle helpers (`ray/worker/`).
   - **Cluster ABI:** manager and worker use the same `PYTHON_VERSION` and the exact `ray[default]==…` pin in `config/ray-deps.txt` (Ray requires matching Ray + Python on every node). Other deps still float; bump the Ray pin and `make build-ray` together.

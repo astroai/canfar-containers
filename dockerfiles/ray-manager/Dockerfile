@@ -5,6 +5,9 @@ ARG REGISTRY=images.canfar.net
 ARG OWNER=astroai
 ARG TAG=local
 
+# Optional canfar-lab wheel(s) newer than PyPI (bake context canfar-lab-dist).
+FROM scratch AS canfar-lab-dist
+
 FROM ${REGISTRY}/${OWNER}/base:${TAG}
 
 ARG TAG=local
@@ -18,29 +21,33 @@ ENV BUILD_TAG=${TAG}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Same Ray pin + PYTHON_VERSION as ray-worker (config/ray-deps.txt). canfar-lab
-# floats; /opt/canfar already has it from base.
-COPY config/ray-deps.txt config/canfar-lab.txt /tmp/
-COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
-ADD https://pypi.org/pypi/canfar-lab/json /tmp/canfar-lab-pypi.json
-RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
-    && uv venv --python python3 /opt/astroai/venv/ray \
-    && assert-image-python /opt/astroai/venv/ray/bin/python \
-    && bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/ray /tmp/ray-deps.txt \
-    && uv pip install --python /opt/astroai/venv/ray -r /tmp/canfar-lab.txt \
-    && uv pip install --python /opt/astroai/venv/ray \
-        fastapi uvicorn[standard] python-multipart httpx websockets \
-    && rm -f /tmp/ray-deps.txt /tmp/canfar-lab.txt /tmp/canfar-lab-pypi.json \
-    && /opt/astroai/venv/ray/bin/canfar-lab cluster --help >/dev/null \
-    && /opt/astroai/venv/ray/bin/canfar-lab autoscaler --help >/dev/null \
+# Ray, canfar-lab and the manager app all run from base's /opt/canfar: the
+# same venv and Ray pin (config/ray-deps.txt) as ray-worker, no second copy.
+# ASTROAI_RAY_VENV names it for the scripts.
+ENV ASTROAI_RAY_VENV=/opt/canfar
+
+# 1. The manager app's web deps, then canfar-lab within config/ray-lab.txt
+#    (or an unreleased wheel) and the build-time checks.
+COPY scripts/lib/install-ray-lab.sh scripts/lib/ray-autoscaler-smoke.py /opt/astroai/lib/
+COPY config/ray-lab.txt /opt/astroai/lib/ray-lab.txt
+RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
+    chmod a+rx /opt/astroai/lib/install-ray-lab.sh \
+    && uv pip install --python /opt/canfar \
+        fastapi "uvicorn[standard]" python-multipart httpx websockets \
+    && bash /opt/astroai/lib/install-ray-lab.sh /opt/canfar /opt/astroai/lib/ray-lab.txt \
+        /tmp/canfar-lab-dist \
+    && /opt/canfar/bin/python /opt/astroai/lib/ray-autoscaler-smoke.py \
+    && /opt/canfar/bin/canfar-lab cluster --help >/dev/null \
+    && /opt/canfar/bin/canfar-lab autoscaler --help >/dev/null \
     && printf '%s\n' \
         '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}' \
         '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-        | /opt/astroai/venv/ray/bin/canfar-lab mcp serve \
+        | /opt/canfar/bin/canfar-lab mcp serve \
         | grep -q cluster_start \
+    && /opt/canfar/bin/python -c "import fastapi, uvicorn, multipart, httpx, websockets, ray" \
     && uv cache clean
 
-ENV PATH="/opt/astroai/venv/ray/bin:/opt/canfar/bin:${PATH}"
+ENV PATH="/opt/canfar/bin:${PATH}"
 
 COPY ray/worker/start-worker.sh /opt/astroai/bin/start-ray-worker.sh
 COPY scripts/ray-head-start.sh /opt/astroai/bin/ray-head-start.sh

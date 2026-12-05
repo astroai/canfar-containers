@@ -29,6 +29,13 @@ sends Connect to dsh's launch-token URL, rewrites dsh's absolute URLs under
 ``/session/contrib/<id>`` with a fetch/WebSocket/EventSource shim, splices
 WebSockets, streams Server-Sent Events, injects the tab strip into HTML, and
 answers ``/api/studio/status`` for the image healthcheck. Stdlib only.
+
+``/ray/`` is the user's Ray dashboard (ray_head.py): the proxy reads
+``~/.canfar/lab/ray/active`` and the cluster's ``head.json``, forwards HTTP and
+WebSockets to the head pod's dashboard port and adds the Ray token there, so
+the browser never holds it. Reads only, unless the caller itself sends the
+token in a header. It is protected like every other Studio route: whoever can
+open this session can use it (the Terminal tab gives as much).
 """
 
 from __future__ import annotations
@@ -50,6 +57,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 _LIB = Path(__file__).resolve().parent
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
+import ray_head  # noqa: E402
 from session_title import stick_html_title  # noqa: E402
 
 PUBLIC_PORT = int(os.environ.get("ASTROAI_STUDIO_PORT", "5000"))
@@ -64,6 +72,7 @@ LOGO_FILE = os.environ.get("ASTROAI_TAB_LOGO", "/opt/astroai/studio/logo.png")
 ASSET_ROUTE = "/__dsh/tabs.js"
 LOGO_ROUTE = "/__dsh/logo.png"
 STATUS_ROUTE = "/api/studio/status"
+RAY_ROUTE = "/ray"
 
 DEFAULT_TABS: list[dict[str, Any]] = [
     {"id": "agent", "label": "Chat", "prefix": "/", "port": 3080, "port_env": "DSH_PORT"},
@@ -886,10 +895,14 @@ def _splice(client: socket.socket, upstream: socket.socket) -> None:
 
 
 def forward_websocket(
-    handler: BaseHTTPRequestHandler, port: int, path: str, headers: dict[str, str]
+    handler: BaseHTTPRequestHandler,
+    port: int,
+    path: str,
+    headers: dict[str, str],
+    host: str = UPSTREAM_HOST,
 ) -> None:
     try:
-        upstream = socket.create_connection((UPSTREAM_HOST, port), timeout=30)
+        upstream = socket.create_connection((host, port), timeout=30)
     except OSError as exc:
         handler.send_error(502, f"upstream unreachable: {exc}")
         return
@@ -1068,6 +1081,180 @@ def forward(
         conn.close()
 
 
+# ---------------------------------------------------------------------------
+# /ray/: the user's Ray dashboard, token added here
+# ---------------------------------------------------------------------------
+
+#: Never sent to Ray: Studio's own cookies and any caller credentials.
+RAY_DROP_HEADERS = {"cookie", "authorization", "x-ray-authorization", "host", "x-forwarded-prefix"}
+RAY_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+#: Every /ray/ response: never framed (all CANFAR sessions share one origin).
+NO_FRAME_HEADERS = (
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Frame-Options", "DENY"),
+)
+
+
+def ray_page(title: str, message: str, link: tuple[str, str] | None = None) -> bytes:
+    action = (
+        f"<p><a href='{html.escape(link[0])}' style='color:#8ab4ff'>{html.escape(link[1])}</a></p>"
+        if link
+        else ""
+    )
+    return (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'/>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
+        f"<title>{html.escape(title)}</title></head>"
+        "<body style='margin:0;font:15px/1.5 system-ui,sans-serif;"
+        "background:#0f1222;color:#e4e6f5'>"
+        "<div style='max-width:620px;margin:18vh auto 0;padding:0 16px'>"
+        f"<h1 style='font-size:20px;margin:0 0 8px'>{html.escape(title)}</h1>"
+        f"<p style='color:#a6accd;margin:0 0 12px'>{html.escape(message)}</p>{action}"
+        "</div></body></html>"
+    ).encode()
+
+
+def _send_ray(handler: BaseHTTPRequestHandler, status: int, body: bytes, ctype: str) -> None:
+    handler.send_response(status)
+    handler.send_header("Content-Type", ctype)
+    handler.send_header("Cache-Control", "no-store")
+    for key, value in NO_FRAME_HEADERS:
+        handler.send_header(key, value)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+    if handler.command != "HEAD":
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            handler.wfile.write(body)
+
+
+def _ray_problem(handler: BaseHTTPRequestHandler, status: int, title: str, message: str,
+                 link: tuple[str, str] | None = None) -> None:
+    accept = handler.headers.get("Accept") or ""
+    if "text/html" in accept or not accept:
+        _send_ray(handler, status, ray_page(title, message, link), "text/html; charset=utf-8")
+    else:
+        body = json.dumps({"error": title, "detail": message}).encode()
+        _send_ray(handler, status, body, "application/json")
+
+
+def ray_location(value: str, head: ray_head.Head) -> str:
+    """Redirects from the dashboard stay under ``<prefix>/ray/``."""
+    for base in (head.dashboard_url, f"http://{head.ip}"):
+        if value.startswith(base + "/"):
+            value = value[len(base) :]
+            break
+    if value.startswith("/") and not value.startswith("//"):
+        return f"{PREFIX}{RAY_ROUTE}{value}"
+    return value
+
+
+def forward_ray(handler: BaseHTTPRequestHandler, rest: str, query: str) -> None:
+    """Proxy ``/ray/<rest>`` to the head's dashboard with the Ray token."""
+    head, why = ray_head.resolve()
+    if head is None:
+        _ray_problem(handler, 503, "No Ray cluster is running", why)
+        return
+    if why:  # contributed manager: its dashboard is on its own session page
+        link = (
+            (f"/session/contrib/{head.session_id}/dashboard/", "Open the cluster's dashboard")
+            if head.session_id
+            else None
+        )
+        _ray_problem(handler, 409, "Ray dashboard is on the manager's page", why, link)
+        return
+    token = ray_head.read_token()
+    if not token:
+        _ray_problem(
+            handler,
+            503,
+            "No Ray token",
+            "~/.ray/auth_token is missing or empty; the cluster manager creates it.",
+        )
+        return
+    if handler.command not in RAY_SAFE_METHODS and not (
+        ray_head.bearer_matches(handler.headers.get("X-Ray-Authorization"), token)
+        or ray_head.bearer_matches(handler.headers.get("Authorization"), token)
+    ):
+        _ray_problem(
+            handler,
+            403,
+            "Read-only",
+            "Changes through /ray/ need the Ray token in an X-Ray-Authorization "
+            "header; submit jobs with `ray job submit` or canfar lab instead.",
+        )
+        return
+
+    path = urlunparse(("", "", rest or "/", "", query, ""))
+    headers = {
+        k: v
+        for k, v in handler.headers.items()
+        if k.lower() not in HOP_BY_HOP and k.lower() not in RAY_DROP_HEADERS
+    }
+    headers["Host"] = f"{head.ip}:{head.dashboard_port}"
+    headers["Authorization"] = f"Bearer {token}"
+    conn_hdr = handler.headers.get("Connection", "").lower()
+    if "upgrade" in conn_hdr and handler.headers.get("Upgrade", "").lower() == "websocket":
+        forward_websocket(handler, head.dashboard_port, path, headers, host=head.ip)
+        return
+
+    if "chunked" in handler.headers.get("Transfer-Encoding", "").lower():
+        _send_ray(handler, 411, b"Send a Content-Length.", "text/plain; charset=utf-8")
+        return
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or "0")
+    except ValueError:
+        length = -1
+    if length < 0:
+        _send_ray(handler, 400, b"Bad Content-Length.", "text/plain; charset=utf-8")
+        return
+    body = handler.rfile.read(length) if length > 0 else None
+    conn = HTTPConnection(head.ip, head.dashboard_port, timeout=300)
+    try:
+        conn.request(handler.command, path, body=body, headers=headers)
+        upstream = conn.getresponse()
+    except OSError as exc:
+        conn.close()
+        _ray_problem(
+            handler,
+            502,
+            "Ray head not reachable",
+            f"Cluster '{head.cluster}': {head.dashboard_url} did not answer ({exc}). "
+            "The manager may be restarting; reload in a minute.",
+        )
+        return
+
+    handler.send_response(upstream.status, upstream.reason)
+    for key, value in upstream.getheaders():
+        lk = key.lower()
+        if lk in HOP_BY_HOP or lk in ("host", "set-cookie", "x-frame-options"):
+            continue  # set-cookie: Ray's raw-token cookie (Path=/) never leaves
+        if lk == "location":
+            value = ray_location(value, head)
+        handler.send_header(key, value)
+    for key, value in NO_FRAME_HEADERS:
+        handler.send_header(key, value)
+    if upstream.getheader("Content-Length") is not None:
+        handler.send_header("Content-Length", upstream.getheader("Content-Length"))
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.close_connection = True
+    try:
+        if handler.command == "HEAD":
+            return
+        while True:
+            chunk = upstream.read1(1 << 16)
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+            handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        pass
+    finally:
+        conn.close()
+
+
 class DshProxyHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1105,6 +1292,14 @@ class DshProxyHandler(BaseHTTPRequestHandler):
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
+            return
+
+        if route == RAY_ROUTE or route.startswith(RAY_ROUTE + "/"):
+            if route == RAY_ROUTE:
+                query = f"?{parsed.query}" if parsed.query else ""
+                _redirect(self, f"{PREFIX}{RAY_ROUTE}/{query}")
+                return
+            forward_ray(self, route[len(RAY_ROUTE) :], parsed.query)
             return
 
         tab = match_tab(route)

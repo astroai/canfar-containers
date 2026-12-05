@@ -19,7 +19,8 @@ IMAGE_PREFIX := $(REGISTRY)/$(OWNER)
 # test-agent-local). Without it, a docker-container buildx driver only caches.
 BAKE_FLAGS ?= --load
 
-# Studio images install canfar-lab from this wheel dir when it has a wheel
+# base (so every image, Ray included) and Studio install canfar-lab from this
+# wheel dir when it has a wheel
 # (sibling checkout: cd ../canfar-lab && uv build --wheel --out-dir dist).
 # CANFAR_LAB_DIST= (empty) builds with the latest canfar-lab from PyPI.
 CANFAR_LAB_DIST ?= $(if $(wildcard ../canfar-lab/dist/canfar_lab-*.whl),$(abspath ../canfar-lab/dist))
@@ -40,7 +41,8 @@ DEFAULT_IMAGES := \
 
 # Buildable, not in build-all (Studio covers them; bake targets kept)
 EXTRA_IMAGES := marimo vscode notebook \
-	improc-terminal improc-notebook specproc-terminal specproc-notebook
+	improc-terminal improc-notebook specproc-terminal specproc-notebook \
+	ray-worker-improc
 
 ALL_IMAGES := $(DEFAULT_IMAGES) $(EXTRA_IMAGES)
 
@@ -50,7 +52,7 @@ IMPROC_IMAGES := improc improc-studio
 SPECPROC_IMAGES := specproc specproc-studio
 
 # bake parents only — never push to Harbor
-INTERNAL_IMAGES := python ray-base
+INTERNAL_IMAGES := python
 
 # ---------------------------------------------------------------------------
 # Help
@@ -83,7 +85,7 @@ help:
 	@echo "  make test-agent-local       agent command matrix (all session images)"
 	@echo "  make test-ray [SMOKE=1]     Ray container + local cluster + UI"
 	@echo "  make test-canfar | test-canfar-agents | test-canfar-session"
-	@echo "  make test-canfar-ray | test-canfar-ray-gpu | test-canfar-ray-autoscale"
+	@echo "  make test-canfar-ray | test-canfar-ray-autoscale | test-canfar-ray-contributed | test-canfar-ray-gpu"
 	@echo "  make test-host              docker-free host self-checks"
 	@echo ""
 	@echo "Lint / sync"
@@ -166,7 +168,7 @@ $(foreach img,$(ALL_IMAGES) $(INTERNAL_IMAGES),$(eval $(call BUILD_SLASH,$(img))
 # ---------------------------------------------------------------------------
 
 .PHONY: push-all push-ray push-improc push-specproc push-latest-tags
-.PHONY: push/python push-python push/ray-base push-ray-base
+.PHONY: push/python push-python
 
 push-all: $(addprefix push/,$(DEFAULT_IMAGES))
 
@@ -181,10 +183,6 @@ push-specproc: $(addprefix push/,$(SPECPROC_IMAGES)) ## push specproc family
 
 push/python push-python:
 	@echo "ERROR: python image is build-only (internal bake parent); never push to Harbor." >&2
-	@exit 1
-
-push/ray-base push-ray-base:
-	@echo "ERROR: ray-base is build-only; push ray-manager and ray-worker." >&2
 	@exit 1
 
 # push sources from $(BUILD_TAG) — the same tag the image was BUILT with. A
@@ -247,19 +245,36 @@ push-latest-tags: ## point :latest at existing :$(TAG) digests in Harbor
 	done
 
 .PHONY: release-push release-push-ray release-push-improc release-push-specproc
-release-push: ## bake+push the public release group to Harbor as :$(TAG) and :latest
+# Releases ship canfar-lab from PyPI or a released wheel. A dev/rc wheel left
+# in CANFAR_LAB_DIST would end up in base and every image built on it:
+# refuse it unless ALLOW_DEV_CANFAR_LAB=1.
+.PHONY: check-release-lab
+check-release-lab:
+	@shopt -s nullglob; bad=(); \
+	for w in $(if $(CANFAR_LAB_DIST),$(CANFAR_LAB_DIST)/canfar_lab-*.whl); do \
+		v="$${w##*/canfar_lab-}"; v="$${v%%-*}"; \
+		[[ "$$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] || bad+=("$$w"); \
+	done; \
+	if (( $${#bad[@]} )) && [[ "$(ALLOW_DEV_CANFAR_LAB)" != 1 ]]; then \
+		echo "error: pre-release canfar-lab wheel(s) in CANFAR_LAB_DIST=$(CANFAR_LAB_DIST):" >&2; \
+		printf '  %s\n' "$${bad[@]}" >&2; \
+		echo "Build with CANFAR_LAB_DIST= (PyPI), or set ALLOW_DEV_CANFAR_LAB=1 for a test tag." >&2; \
+		exit 1; \
+	fi
+
+release-push: check-release-lab ## bake+push the public release group to Harbor as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) release
 	@$(MAKE) push-latest-tags IMAGES="$(SESSION_IMAGES)" TAG=$(TAG)
 
-release-push-ray: ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
+release-push-ray: check-release-lab ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) ray-manager ray-worker
 	@$(MAKE) push-latest-tags IMAGES="$(RAY_IMAGES)" TAG=$(TAG)
 
-release-push-improc: ## bake+push improc family as :$(TAG) and :latest
+release-push-improc: check-release-lab ## bake+push improc family as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(IMPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(IMPROC_IMAGES)" TAG=$(TAG)
 
-release-push-specproc: ## bake+push specproc family as :$(TAG) and :latest
+release-push-specproc: check-release-lab ## bake+push specproc family as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(SPECPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(SPECPROC_IMAGES)" TAG=$(TAG)
 
@@ -302,6 +317,7 @@ test-ray: build-ray build-base ## Ray image checks + local cluster join + UI
 	./scripts/test-ray-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 	./scripts/test-ray-cluster-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 	./scripts/test-ray-ui-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
+	$(if $(filter 1,$(SMOKE)),,./scripts/test-ray-scenarios-local.sh)
 	./scripts/test-astroai-lab-loop.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 
 test-improc-local: ## verify improc CLIs (build first: make build-improc)
@@ -321,7 +337,7 @@ test-base-local: ## run every base CLI for real (not just command -v)
 # ---------------------------------------------------------------------------
 
 .PHONY: test-canfar test-canfar-agents test-canfar-session
-.PHONY: test-canfar-ray test-canfar-ray-gpu test-canfar-ray-autoscale
+.PHONY: test-canfar-ray test-canfar-ray-contributed test-canfar-ray-gpu test-canfar-ray-autoscale
 
 test-canfar:
 	./scripts/test-canfar.sh $(or $(IMAGE),base) $(TAG)
@@ -334,17 +350,21 @@ test-canfar-session: ## post-push: Running + connectURL HTTP + log fatal scan
 	chmod +x scripts/test-canfar-session.sh
 	./scripts/test-canfar-session.sh $(or $(IMAGE),terminal) $(TAG)
 
-test-canfar-ray: ## CANFAR manager UI + 2-worker cluster lifecycle
+test-canfar-ray: ## CANFAR headless cluster: lab start, pod IP + token, Studio /ray/, 1-node autoscaled job
 	chmod +x scripts/test-canfar-ray.sh
 	./scripts/test-canfar-ray.sh $(TAG)
+
+test-canfar-ray-contributed: ## CANFAR contributed manager UI/API + fixed 2-worker cluster
+	chmod +x scripts/test-canfar-ray.sh
+	CANFAR_RAY_MANAGER_MODE=contributed ./scripts/test-canfar-ray.sh $(TAG)
 
 test-canfar-ray-gpu: ## CANFAR 1-worker cluster with gpu=1
 	chmod +x scripts/test-canfar-ray.sh
 	CANFAR_RAY_GPUS=1 CANFAR_RAY_WORKER_COUNT=1 CANFAR_RAY_MIN_JOINED=1 \
 		./scripts/test-canfar-ray.sh $(TAG)
 
-test-canfar-ray-autoscale: ## CANFAR Ray autoscaler: bootstrap env + scale-up/down
-	chmod +x scripts/test-canfar-ray.sh scripts/bootstrap-ray-manager-env.sh
+test-canfar-ray-autoscale: ## CANFAR headless cluster: 2-node autoscaled job, idle scale-down to zero
+	chmod +x scripts/test-canfar-ray.sh
 	CANFAR_RAY_AUTOSCALING=1 ./scripts/test-canfar-ray.sh $(TAG)
 
 # ---------------------------------------------------------------------------
@@ -384,6 +404,8 @@ test-host: ## docker-free checks (selfchecks + agent-wizard unit tests)
 	python3 scripts/lib/test_agent_wizard_verbs.py
 	python3 scripts/lib/test_orx_canfar_proxy.py
 	python3 scripts/lib/test_studio_canfar_proxy.py
+	python3 scripts/lib/test_studio_ray_route.py
+	python3 scripts/lib/test_orx_wire_compute.py
 	python3 scripts/lib/test_astroai_html_proxy.py
 	python3 scripts/lib/test_session_title.py
 	python3 scripts/lib/test_canfar_marimo_env.py

@@ -89,7 +89,8 @@ def test_install_by_tag_loops_plugins_install() -> None:
     _assert_lean(calls)
 
 
-def test_compute_ensure_idempotent_and_wires() -> None:
+def _ensure_with(payload: dict, *, wire_orx: bool = True, lab: bool = True):
+    """Run _compute_ensure with a fake canfar-lab; return (data, commands, wire, home)."""
     wire = MagicMock()
     wire.find_manager_sessions.return_value = [
         {"status": "Running", "image": "astroai/ray-manager", "connectURL": "https://mgr/"}
@@ -97,54 +98,88 @@ def test_compute_ensure_idempotent_and_wires() -> None:
     wire._session_status.side_effect = lambda m: m["status"]
     wire._session_connect_url.side_effect = lambda m: m.get("connectURL", "")
     wire.jobs_url_from_connect.return_value = "https://mgr/dashboard"
-    wire.wire_orx.return_value = {"address": "https://mgr/dashboard"}
-
-    ensure_cmds: list[list[str]] = []
+    wire.headless_jobs_address.return_value = ""
+    wire.wire_orx.side_effect = lambda jobs_address, make_default: {"address": jobs_address}
+    cmds: list[list[str]] = []
 
     def fake_cmd(cmd: list[str], *, timeout: int) -> tuple[int, str, str]:
+        cmds.append(cmd)
         if cmd[:2] == ["/usr/bin/canfar-lab", "cluster"]:
-            ensure_cmds.append(cmd)
-            return (
-                0,
-                json.dumps(
-                    {
-                        "jobs_address": "https://mgr/dashboard",
-                        "joined_workers": 0,
-                        "cluster_phase": "running",
-                        "manager_url": "https://mgr/",
-                    }
-                ),
-                "",
-            )
+            return 0, json.dumps(payload), ""
         return 0, "", ""
 
-    with tempfile.TemporaryDirectory() as tmp:
-        home = Path(tmp)
-        with (
-            patch.object(wiz, "_load_wire", return_value=wire),
-            patch.object(wiz, "WIRE_ORX", True),
-            patch.object(wiz, "WIRE_OPENRESEARCH", True),
-            patch.object(wiz, "shutil") as sh,
-            patch.object(wiz, "_run_cmd", side_effect=fake_cmd),
-            patch.object(wiz, "_lab_bin", return_value="/usr/bin/canfar-lab"),
-            patch.object(wiz.Path, "home", return_value=home),
-        ):
-            sh.which.return_value = "/usr/bin/canfar-lab"
-            data = wiz._compute_ensure()
+    tmp = tempfile.mkdtemp()
+    home = Path(tmp)
+    with (
+        patch.object(wiz, "_load_wire", return_value=wire),
+        patch.object(wiz, "WIRE_ORX", wire_orx),
+        patch.object(wiz, "WIRE_OPENRESEARCH", wire_orx),
+        patch.object(wiz, "shutil") as sh,
+        patch.object(wiz, "_run_cmd", side_effect=fake_cmd),
+        patch.object(wiz, "_lab_bin", return_value="/usr/bin/canfar-lab" if lab else "/nope"),
+        patch.object(wiz.Path, "home", return_value=home),
+    ):
+        sh.which.return_value = "/usr/bin/canfar-lab" if lab else None
+        data = wiz._compute_ensure()
+    return data, cmds, wire, home
 
-        env = (home / ".config" / "canfar" / "lab" / "ray-manager.env").read_text()
 
+def test_compute_ensure_idempotent_and_wires() -> None:
+    data, cmds, wire, home = _ensure_with(
+        {
+            "jobs_address": "https://mgr/dashboard",
+            "joined_workers": 0,
+            "cluster_phase": "running",
+            "manager_url": "https://mgr/",
+            "mode": "contributed",
+        }
+    )
     assert data["ok"] is True
     assert data["jobs_address"] == "https://mgr/dashboard"
-    assert "autoscaling-env" in data["steps"]
-    assert "wire-orx" in data["steps"]
-    wire.wire_orx.assert_called_once()
-    assert "create" not in data["steps"]
-    assert "manager-exists" in data["steps"]
-    assert "/usr/bin/canfar-lab" in ensure_cmds[0] and "cluster" in ensure_cmds[0]
-    assert "start" in ensure_cmds[0] and "--json" in ensure_cmds[0]
-    assert "--autoscaling" not in ensure_cmds[0]
+    assert data["steps"] == ["cluster-start", "wire-orx"], data["steps"]
+    wire.wire_orx.assert_called_once_with(jobs_address="https://mgr/dashboard", make_default=True)
+    # canfar-lab owns the manager: no `canfar create`, no legacy env file.
+    assert [c[:3] for c in cmds] == [["/usr/bin/canfar-lab", "cluster", "start"]]
+    assert "--json" in cmds[0] and "--autoscaling" not in cmds[0]
+    assert not (home / ".config" / "canfar" / "lab" / "ray-manager.env").exists()
+    assert data["connect_url"] == "https://mgr/"
+
+
+def test_compute_ensure_headless_wires_the_head_pod_ip() -> None:
+    """Headless manager (the default): no session URL; Jobs URL is the pod IP."""
+    data, cmds, wire, _ = _ensure_with(
+        {
+            "jobs_address": "http://10.0.0.5:8265",
+            "manager_url": "http://10.0.0.5:5000",
+            "mode": "headless",
+            "joined_workers": 0,
+        }
+    )
+    assert data["ok"] is True and data["jobs_address"] == "http://10.0.0.5:8265"
+    assert data["connect_url"] is None  # http://<pod IP>:5000 is not a page to open
+    wire.wire_orx.assert_called_once_with(jobs_address="http://10.0.0.5:8265", make_default=True)
+    wire.find_manager_sessions.assert_not_called()  # no Skaha URL lookup
+    assert "headless head" in data["user_message"]
+    assert all(c[0] != "canfar" for c in cmds)
+
+
+def test_compute_ensure_falls_back_to_head_json() -> None:
+    data, _, wire, _ = _ensure_with({"joined_workers": 0})  # no jobs_address in the JSON
+    wire.headless_jobs_address.return_value = ""
+    assert data["jobs_address"] == "https://mgr/dashboard"  # connect URL fallback
+    wire2 = MagicMock()
+    wire2.headless_jobs_address.return_value = "http://10.1.2.3:8265"
+    assert wiz._headless_jobs(wire2) == "http://10.1.2.3:8265"
+    wire2.headless_jobs_address.return_value = MagicMock()  # not a str: ignored
+    assert wiz._headless_jobs(wire2) == ""
+
+
+def test_compute_ensure_without_lab_cli_uses_legacy_manager() -> None:
+    data, cmds, _, home = _ensure_with({}, lab=False)
+    assert "autoscaling-env" in data["steps"] and "manager-exists" in data["steps"]
+    env = (home / ".config" / "canfar" / "lab" / "ray-manager.env").read_text()
     assert "RAY_AUTOSCALING_ENABLED=1" in env
+    assert data["jobs_address"] == "https://mgr/dashboard"
     assert "do not add workers" in data["user_message"]
 
 
@@ -575,6 +610,9 @@ if __name__ == "__main__":
     test_addons_and_catalog_use_list_config()
     test_install_by_tag_loops_plugins_install()
     test_compute_ensure_idempotent_and_wires()
+    test_compute_ensure_headless_wires_the_head_pod_ip()
+    test_compute_ensure_falls_back_to_head_json()
+    test_compute_ensure_without_lab_cli_uses_legacy_manager()
     test_compute_ensure_studio_skips_orx_wire()
     test_compute_ensure_runs_in_background_and_status_polls()
     test_back_link_prefers_saved_referrer_over_marker()

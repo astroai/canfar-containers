@@ -95,7 +95,7 @@ Each push also publishes `:latest` (same digest as `TAG`).
 ## Layout
 
 ```
-dockerfiles/   python (untagged bake parent) → base → sessions | improc | specproc; python → ray-base → worker; base → ray-manager
+dockerfiles/   python (untagged bake parent) → base → sessions | improc | specproc; base → ray-worker | ray-manager
 ray/           manager FastAPI app + worker helpers
 scripts/       startup-*.sh, test-*.sh, profile
 config/        canfar-lab.txt, ray-deps.txt, improc-py.txt, specproc-py.txt, notebooks (synced from lab)
@@ -106,7 +106,7 @@ examples/      improc + Ray smokes
 ## Design
 
 - **Same images for CPU and GPU** — choose the node in the portal; CUDA/ML stacks via pixi/uv in the project.
-- **Bake graph:** untagged `python` stage → fat `base` → `studio` / `terminal`, `openscience`, `openresearch`, `improc` → `improc-studio`, `specproc` → `specproc-studio`, and `ray-manager`. Slim `ray-base` (from that python stage, not published) → `ray-worker`. `marimo`, `vscode`, `notebook` and the science terminal/notebook variants are outside `build-all`. Python deps float at build from `config/*.txt` (latest PyPI `canfar-lab`; Studio images take a wheel from `../canfar-lab/dist` when there is one).
+- **Bake graph:** untagged `python` stage → fat `base` → `studio` / `terminal`, `openscience`, `openresearch`, `improc` → `improc-studio`, `specproc` → `specproc-studio`, `ray-manager` and `ray-worker` (a thin layer; both run Ray from base's `/opt/canfar`). `marimo`, `vscode`, `notebook` and the science terminal/notebook variants are outside `build-all`. Python deps float at build from `config/*.txt` (latest PyPI `canfar-lab`; Studio images take a wheel from `../canfar-lab/dist` when there is one).
 - **One Python:** `PYTHON_VERSION` (default `3.13`) is shared by `base`, `ray-worker`, `ray-manager`, `improc`, and `specproc`. uv is forbidden from downloading a second interpreter (`UV_PYTHON_DOWNLOADS=never`); science/Ray venvs use `uv venv --python python3` and `assert-image-python`.
 - **Fast session disks:** `WORK` is `$SCRATCH/src` when `/srcdir` is the container overlay (OOM-fragile) and `/scratch` is a volume; `SCRATCH` (`/scratch`) holds data and caches. Both are session-private. `/arc/home` and `/arc/projects` are shared across sessions. Persist with `canfar lab save` / `git push`.
 - **Skaha types:** Contributed listen on **5000**; Notebook on **8888**.

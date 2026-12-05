@@ -18,7 +18,7 @@ variable "DSH_VERSION" {
   default = "newest"
 }
 
-# Local canfar-lab wheel dir for the Studio images (empty: latest from PyPI).
+# Local canfar-lab wheel dir for the Studio and Ray images (empty: PyPI).
 # make sets it to ../canfar-lab/dist when that holds a wheel.
 variable "CANFAR_LAB_DIST" {
   default = ""
@@ -30,7 +30,7 @@ variable "PYTHON_VERSION" {
 
 # make build-all / release-push. marimo, vscode, notebook and the improc/specproc
 # terminal and notebook variants remain as targets, not in this group (Studio
-# covers them; make build-<name>). ray-base and python are bake parents,
+# covers them; make build-<name>). python is a bake parent,
 # not Harbor images.
 group "default" {
   targets = [
@@ -85,9 +85,10 @@ target "python" {
 target "base" {
   context    = "."
   dockerfile = "dockerfiles/base/Dockerfile"
-  contexts = {
-    "astroai-python:${PYTHON_VERSION}" = "target:python"
-  }
+  contexts = merge(
+    { "astroai-python:${PYTHON_VERSION}" = "target:python" },
+    CANFAR_LAB_DIST != "" ? { "canfar-lab-dist" = CANFAR_LAB_DIST } : {},
+  )
   tags = ["${REGISTRY}/${OWNER}/base:${TAG}"]
   args = {
     PYTHON_VERSION = "${PYTHON_VERSION}"
@@ -157,27 +158,15 @@ target "studio" {
   }
 }
 
-# Ray cluster images
-# - ray-base: slim (from python) → ray-worker
-# - ray-manager: fat (from base) + Ray runtime
-target "ray-base" {
-  context    = "."
-  dockerfile = "dockerfiles/ray-base/Dockerfile"
-  contexts = {
-    "astroai-python:${PYTHON_VERSION}" = "target:python"
-  }
-  tags = ["${REGISTRY}/${OWNER}/ray-base:${TAG}"]
-  args = {
-    PYTHON_VERSION = "${PYTHON_VERSION}"
-  }
-}
-
+# Ray cluster images: both FROM base and run Ray from its /opt/canfar
+# (one venv, one Ray pin). ray-worker is a thin layer (scripts, entrypoint).
 target "ray-worker" {
   context    = "."
   dockerfile = "dockerfiles/ray-worker/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/ray-base:${TAG}" = "target:ray-base"
-  }
+  contexts = merge(
+    { "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base" },
+    CANFAR_LAB_DIST != "" ? { "canfar-lab-dist" = CANFAR_LAB_DIST } : {},
+  )
   tags = ["${REGISTRY}/${OWNER}/ray-worker:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
@@ -189,9 +178,10 @@ target "ray-worker" {
 target "ray-manager" {
   context    = "."
   dockerfile = "dockerfiles/ray-manager/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base"
-  }
+  contexts = merge(
+    { "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base" },
+    CANFAR_LAB_DIST != "" ? { "canfar-lab-dist" = CANFAR_LAB_DIST } : {},
+  )
   tags = ["${REGISTRY}/${OWNER}/ray-manager:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
@@ -208,6 +198,23 @@ target "improc" {
     "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base"
   }
   tags = ["${REGISTRY}/${OWNER}/improc:${TAG}"]
+  args = {
+    REGISTRY = "${REGISTRY}"
+    OWNER    = "${OWNER}"
+    TAG      = "${TAG}"
+  }
+}
+
+# Ray worker on improc: tasks run in the improc science venv (node pool
+# image=ray-worker-improc). Not in build-all: improc is large; build it when
+# a pool needs it (make build-ray-worker-improc).
+target "ray-worker-improc" {
+  context    = "."
+  dockerfile = "dockerfiles/ray-worker-improc/Dockerfile"
+  contexts = {
+    "${REGISTRY}/${OWNER}/improc:${TAG}" = "target:improc"
+  }
+  tags = ["${REGISTRY}/${OWNER}/ray-worker-improc:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
     OWNER    = "${OWNER}"

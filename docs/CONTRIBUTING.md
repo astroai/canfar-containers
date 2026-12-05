@@ -61,7 +61,7 @@ git checkout -b my-change
 
 Interactive `base` keeps compilers and session tools (scientists compile in
 terminal/vscode). CUDA and heavy science stacks still belong in user pixi/uv
-projects. Slim `ray-base` (workers only) stays minimal — see [RAY.md](RAY.md).
+projects. `ray-worker` is a thin layer on `base` (Ray runs from `/opt/canfar`) — see [RAY.md](RAY.md).
 
 ## Local build and test
 

@@ -11,7 +11,7 @@ ray_version_expected() {
         tr -d '[:space:]' </opt/astroai/ray-version.txt
         return 0
     fi
-    local py="${RAY_PYTHON:-/opt/astroai/venv/ray/bin/python}"
+    local py="${RAY_PYTHON:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/python}"
     "${py}" -c 'import ray; print(ray.__version__)'
 }
 

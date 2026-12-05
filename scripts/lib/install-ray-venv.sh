@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Install Ray into an existing venv from config/ray-deps.txt and stamp the version.
-# Used by ray-base and ray-manager so both images share one pin.
+# Used by base (/opt/canfar, which ray-worker and ray-manager run from) and
+# ray-worker-improc (the improc venv), so every node shares one pin.
 set -euo pipefail
 
-venv="${1:?venv path, e.g. /opt/astroai/venv/ray}"
+venv="${1:?venv path, e.g. /opt/canfar}"
 deps="${2:?path to ray-deps.txt}"
 py="${venv}/bin/python"
 stamp="${3:-/opt/astroai/ray-version.txt}"
