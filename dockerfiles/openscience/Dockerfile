@@ -10,7 +10,7 @@ ARG BASE_NAME=base
 ARG TAG=local
 ARG BUN_VERSION=1.3.14
 # Must match MICROMAMBA_VERSION and the linux-64 digests pinned in OpenScience's
-# science/kernel/environment-manager.ts, or it downloads its own copy.
+# backend/cli/src/science/kernel/environment-manager.ts, or it downloads its own copy.
 # Fetched from the mamba-org/micromamba-releases GitHub release (<version>-0);
 # micro.mamba.pm returns HTTP 500s. The binary digest is the one OpenScience pins.
 ARG MICROMAMBA_VERSION=2.9.0

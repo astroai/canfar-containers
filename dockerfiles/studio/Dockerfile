@@ -16,7 +16,7 @@ ARG OWNER=astroai
 ARG BASE_NAME=base
 ARG TAG=local
 # One pnpm for the image and every user (dsh plugin installs).
-ARG PNPM_VERSION=12.25.1
+ARG PNPM_VERSION=12.26.0
 # Node 25+ no longer bundles corepack; install it next to npm.
 ARG COREPACK_VERSION=0.36.0
 # dsh is not pinned: every build takes the newest release (highest semver across
@@ -24,7 +24,7 @@ ARG COREPACK_VERSION=0.36.0
 # version, so the layer cache is reused only while that is still the newest.
 # Pass a version to build an older one: DSH_VERSION=0.2.1-rc.3 make build-studio.
 ARG DSH_VERSION=newest
-ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
+ARG GHOSTTY_WEB_VERSION=0.4.0-next.25.g835eb27
 ARG NODE_PTY_VERSION=1.1.0
 ARG WS_VERSION=8.23.1
 
@@ -92,9 +92,10 @@ RUN bash /tmp/patch-dsh-skip-deepseek-onboarding.sh /opt/astroai \
 #     Only the binary ships here; the weights are staged on /arc and copied to
 #     scratch when a user opts in. The ubuntu-x64 build picks the best CPU
 #     kernel at run time (libggml-cpu-*.so); RUNPATH=$ORIGIN, so a symlink works.
-#     Bump LLAMA_CPP_BUILD + LLAMA_CPP_SHA256 together.
-ARG LLAMA_CPP_BUILD=b12909
-ARG LLAMA_CPP_SHA256=ccccd27421ff50287d7cccc4a6e333f519693cbe5077f2c6af333fc562b7457d
+#     Bump LLAMA_CPP_BUILD + LLAMA_CPP_SHA256 together. Binaries are on the bNNNNN
+#     tags (now marked prerelease); take the build behind the latest vX.Y.Z release.
+ARG LLAMA_CPP_BUILD=b12977
+ARG LLAMA_CPP_SHA256=59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b
 RUN curl -fsSL --retry 3 -o /tmp/llama.tgz \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_BUILD}/llama-${LLAMA_CPP_BUILD}-bin-ubuntu-x64.tar.gz" \
     && echo "${LLAMA_CPP_SHA256}  /tmp/llama.tgz" | sha256sum -c - \

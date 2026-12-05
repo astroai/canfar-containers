@@ -10,7 +10,7 @@ ARG OWNER=astroai
 ARG BASE_NAME=base
 ARG TAG=local
 # Keep in sync with dockerfiles/terminal/Dockerfile.
-ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
+ARG GHOSTTY_WEB_VERSION=0.4.0-next.25.g835eb27
 ARG NODE_PTY_VERSION=1.1.0
 ARG WS_VERSION=8.23.1
 
@@ -74,7 +74,8 @@ RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/ghostty-vt.wasm \
     && (cd /opt/ghostty-web && node -e 'require("@lydell/node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}).onExit((e) => process.exit(e.exitCode))') \
-    && chmod -R a+rX /opt/ghostty-web
+    && chmod -R a+rX /opt/ghostty-web \
+    && npm cache clean --force
 
 ENV PATH="/opt/astroai/bin:${PATH}" \
     ORX_NO_UPDATE_CHECK=1 \
