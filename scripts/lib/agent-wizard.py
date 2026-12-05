@@ -51,7 +51,7 @@ BACK_UI_LABEL = {
     "studio": "Studio",
 }.get(SESSION_KIND, "main UI")
 HUB_TITLE = {
-    "studio": "AstroAI Studio",
+    "studio": "CANFAR Studio",
     "openresearch": "AstroAI",
 }.get(SESSION_KIND, "AstroAI")
 HUB_TITLE_SUFFIX = {"studio": "Studio"}.get(SESSION_KIND, "Hub")
@@ -273,7 +273,7 @@ def _ray_status() -> dict[str, Any]:
     if compute_ready and WIRE_ORX:
         hint = "Batch compute ready — go back and run experiments."
     elif compute_ready:
-        hint = "Batch compute ready — use `canfar-lab run` / cluster jobs for heavy work."
+        hint = "Batch compute ready — use `canfar lab run` / cluster jobs for heavy work."
     elif running and WIRE_ORX and not wired:
         hint = "Manager is Running — click Start batch compute to wire OpenResearch."
     elif running:
@@ -711,7 +711,7 @@ def _compute_ensure() -> dict[str, Any]:
                 "ok": False,
                 "summary": "cluster start failed",
                 "user_message": (
-                    f"canfar-lab cluster start failed: {(ensure_err or ensure_out or 'unknown')[:600]}"
+                    f"canfar lab cluster start failed: {(ensure_err or ensure_out or 'unknown')[:600]}"
                 ),
                 "error": (ensure_err or ensure_out or "")[:800],
                 "steps": steps,
@@ -1039,20 +1039,20 @@ INDEX_HTML = (
       <div id="agents">Loading…</div>
     </section>
     <p class="foot">Skills for CANFAR work: <code>npx skills add astroai/canfar-skills</code> ·
-      Command line: <code>canfar-lab agent --help</code></p>
+      Command line: <code>canfar lab agent --help</code></p>
   </div>
 
   <div id="tab-compute" hidden>
     <section class="panel">
       <h2>Batch compute</h2>
       <p class="lede">Starts a ray-manager session with autoscaling workers (0–8 by default).
-        Jobs submitted with <code>canfar-lab run</code> add workers on demand.</p>
+        Jobs submitted with <code>canfar lab run</code> add workers on demand.</p>
       <div class="status" id="status">Loading…</div>
       <div class="actions"><button id="btn-compute">Start batch compute</button></div>
       <div id="msg"></div>
     </section>
     <p class="foot">Need <code>canfar login</code>? Run it in the <a class="ext" href="../terminal/" data-term>__TERMINAL_LABEL__</a>, then come back.
-      Command line: <code>canfar-lab cluster --help</code></p>
+      Command line: <code>canfar lab cluster --help</code></p>
   </div>
 </div>
 <script>

@@ -13,7 +13,7 @@
   "workbench.welcomePage.walkthroughs.openOnInstall": false,
   "workbench.tips.enabled": false,
   "security.workspace.trust.enabled": false,
-  "window.title": "${rootName}${separator}AstroAI Studio",
+  "window.title": "${rootName}${separator}CANFAR Studio",
   "chat.disableAIFeatures": true,
   "chat.commandCenter.enabled": false,
   "telemetry.telemetryLevel": "off",

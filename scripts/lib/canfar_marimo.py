@@ -251,7 +251,7 @@ def use_project(project: str | pathlib.Path | None = None, quiet: bool = False) 
         if detected is None:
             raise FileNotFoundError(
                 "No project directory specified and could not auto-detect one under current path or $WORK. "
-                "Specify project directory or clone one first via `canfar-lab clone <repo>`."
+                "Specify project directory or clone one first via `canfar lab clone <repo>`."
             )
         project = detected
 
@@ -545,7 +545,7 @@ def project_env_controls() -> SimpleNamespace:
     )
     btn = mo.ui.button(label="Activate env")
     header = mo.md(
-        "Pick a project from `canfar-lab clone` / `canfar-lab init`, then activate "
+        "Pick a project from `canfar lab clone` / `canfar lab init`, then activate "
         "its `.pixi` / `.venv`. Note: notebooks opened inside a project directory "
         "auto-discover their environment automatically! "
         "Shell: **Ctrl-`**."

@@ -22,7 +22,9 @@ ARG GHOSTTY_WEB_VERSION
 ARG NODE_PTY_VERSION
 ARG WS_VERSION
 
-LABEL io.canfar.skaha.session.type="contributed"
+LABEL io.canfar.skaha.session.type="contributed" \
+      org.opencontainers.image.title="AstroAI Terminal" \
+      org.opencontainers.image.description="Browser terminal (ghostty-web + tmux) for CANFAR"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 

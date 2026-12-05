@@ -165,8 +165,7 @@ RUN bash /tmp/install-openvscode-latest.sh \
     && rm -f /tmp/install-openvscode-latest.sh /tmp/openvscode-release.json \
     && mkdir -p /opt/openvscode-server/data/Machine
 COPY config/openvscode-settings.json /opt/openvscode-server/data/Machine/settings.json
-RUN sed -i 's/AstroAI Studio/CANFAR Studio/' /opt/openvscode-server/data/Machine/settings.json \
-    && chmod a+r /opt/openvscode-server/data/Machine/settings.json
+RUN chmod a+r /opt/openvscode-server/data/Machine/settings.json
 
 # Agents live on $SCRATCH: the Lab installs the newest version at every session
 # start and on Update. Their own self-updaters would write into $HOME (/arc,
