@@ -46,7 +46,7 @@ dependencies = [
     # Cluster lifecycle + CANFAR ops ship in canfar-lab (`canfar_workload`).
     # PyPI package. The container TAG is the user-facing version; images
     # reinstall the latest release at build time.
-    "canfar-lab>=0.9.0",
+    "canfar-lab>=0.10.0",
 ]
 
 [dependency-groups]

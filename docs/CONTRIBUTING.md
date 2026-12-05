@@ -55,7 +55,7 @@ git checkout -b my-change
 | Jupyter / Ray starters | **Edit in** lab `data/notebooks/`, then `make sync-notebook-starters` | `notebook` |
 | CADC client list | `config/cadc-tools.txt` | `base`+ |
 | First-shell what's new | `config/whats-new.txt` (bump the `# id:` line) | `base`+ |
-| **`canfar lab` CLI** (`canfar-lab`) | `config/canfar-lab.txt` (unpinned; latest PyPI at image build) | `base`+ |
+| **`canfar lab` CLI** (`canfar-lab`) | `config/canfar-lab.txt` (floor `>=0.10.0`; newest PyPI release at image build) | `base`+ |
 | Ray | `config/ray-deps.txt` (exact `ray[default]==` pin for manager+worker ABI), `dockerfiles/ray-*`, `ray/`, `scripts/*ray*` | `make build-ray` |
 | Bake graph, tags | `docker-bake.hcl`, `Makefile` | Depends |
 

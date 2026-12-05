@@ -1,3 +1,5 @@
-# canfar-lab for /opt/canfar (and Ray venvs). Unpinned — resolve at image build.
-# Dockerfiles ADD the PyPI JSON so the layer rebuilds when a release publishes.
-canfar-lab
+# canfar-lab for /opt/canfar (and Ray venvs). Floating above a floor: resolves
+# the newest release at image build. Dockerfiles ADD the PyPI JSON so the
+# layer rebuilds when a release publishes. Ray images also apply the upper
+# bound in config/ray-lab.txt.
+canfar-lab>=0.10.0
