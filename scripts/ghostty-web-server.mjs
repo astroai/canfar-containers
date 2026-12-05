@@ -95,8 +95,23 @@ function spawnTmux(cols, rows) {
   });
 }
 
+// A path like "//" or a bad Host header makes `new URL` throw; uncaught in a
+// listener, that would end the process (and every open shell) on one request.
+function requestUrl(req) {
+  try {
+    return new URL(req.url || "/", "http://localhost");
+  } catch {
+    return null;
+  }
+}
+
 const httpServer = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = requestUrl(req);
+  if (!url) {
+    res.writeHead(400);
+    res.end("Bad Request");
+    return;
+  }
   const pathname = url.pathname;
   if (pathname === "/" || pathname === "/index.html") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -127,8 +142,8 @@ const httpServer = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 httpServer.on("upgrade", (req, socket, head) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  if (url.pathname !== "/ws" && !url.pathname.endsWith("/ws")) {
+  const url = requestUrl(req);
+  if (!url || (url.pathname !== "/ws" && !url.pathname.endsWith("/ws"))) {
     socket.destroy();
     return;
   }
@@ -136,7 +151,7 @@ httpServer.on("upgrade", (req, socket, head) => {
 });
 
 wss.on("connection", (ws, req) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = requestUrl(req) || new URL("http://localhost/ws");
   const cols = Number.parseInt(url.searchParams.get("cols") || "80", 10);
   const rows = Number.parseInt(url.searchParams.get("rows") || "24", 10);
   const ptyProcess = spawnTmux(cols, rows);
