@@ -50,7 +50,7 @@ git checkout -b my-change
 | Session startup | `scripts/common-init.sh`, `scripts/startup-*.sh` | Yes |
 | System packages | `dockerfiles/base/Dockerfile` | Yes — `base`+ |
 | Python / uv / pixi foundation | `dockerfiles/python/Dockerfile` (untagged bake parent, not a Harbor image; `PYTHON_VERSION` shared by base/ray/improc/specproc) | Full stack |
-| Jupyter config | `config/jupyter_server_config.py` | `notebook` |
+| Jupyter config | `config/jupyter_server_config.py`, `config/jupyter_lab_config.py` | `studio` (and `notebook`) |
 | Marimo starter notebook | **Edit in** [canfar-lab](https://github.com/astroai/canfar-lab) `src/canfar_lab/data/notebooks/starter.py`, then `make sync-marimo-starter` | `marimo` |
 | Jupyter / Ray starters | **Edit in** lab `data/notebooks/`, then `make sync-notebook-starters` | `notebook` |
 | CADC client list | `config/cadc-tools.txt` | `base`+ |
@@ -84,12 +84,14 @@ uv run python -c "print('ok')"
 
 ## Python deps (no lockfiles)
 
-`config/canfar-lab.txt`, `config/improc-py.txt`, and `config/specproc-py.txt`
-are unpinned. `config/ray-deps.txt` pins **only** `ray[default]==…` so
-manager and worker share one Ray version (Ray cluster ABI); bump it and
-rebuild both with `make build-ray`. Dockerfiles `ADD` the canfar-lab PyPI
-JSON so a new release rebuilds that layer. Studio images use a local wheel
-from `../canfar-lab/dist` when there is one (`CANFAR_LAB_DIST`).
+`config/improc-py.txt` and `config/specproc-py.txt` are unpinned;
+`config/canfar-lab.txt` only has a floor (`>=0.10.0`) and `config/ray-lab.txt`
+bounds canfar-lab and canfar for the Ray images. `config/ray-deps.txt` pins
+**only** `ray[default]==…` so manager and worker share one Ray version (Ray
+cluster ABI); bump it and rebuild both with `make build-ray`. Dockerfiles `ADD`
+the canfar-lab PyPI JSON so a new release rebuilds that layer. `base` (so every
+image) installs a local wheel from `../canfar-lab/dist` when there is one
+(`CANFAR_LAB_DIST`); `make … CANFAR_LAB_DIST=` builds from PyPI, as releases must.
 
 ```bash
 cd ../canfar-lab && uv run pytest -q
