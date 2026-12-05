@@ -237,7 +237,11 @@ def _get(port: int, path: str, **headers: str) -> tuple[int, dict[str, str], byt
 @pytest.mark.parametrize("path", ["/project/abc/files?x=1", f"{PREFIX}/project/abc/files?x=1"])
 def test_deep_link_is_proxied_with_token_and_rewritten(session: dict, path: str) -> None:
     status, _, body = _get(
-        session["port"], path, Origin="https://ws-uv.canfar.net", Cookie="CADC_SSO=secret"
+        session["port"],
+        path,
+        Origin="https://ws-uv.canfar.net",
+        Cookie="CADC_SSO=secret",
+        **{"Sec-Fetch-Site": "same-origin"},
     )
     assert status == 200
     assert f'src="{PREFIX}/assets/index-X.js"'.encode() in body
@@ -245,6 +249,22 @@ def test_deep_link_is_proxied_with_token_and_rewritten(session: dict, path: str)
     assert seen["path"] == "/project/abc/files?x=1"
     assert seen["Origin"] == f"http://127.0.0.1:{session['upstream'].server_port}"
     assert "Cookie" not in seen
+
+
+def test_cross_site_request_gets_no_token() -> None:
+    items = [
+        ("Host", "ws-uv.canfar.net"),
+        ("Origin", "https://evil.example"),
+        ("Sec-Fetch-Site", "cross-site"),
+    ]
+    out = dict(proxy.openscience_headers(items, TOKEN))
+    assert out["Origin"] == "https://evil.example"
+    assert "Authorization" not in out
+    # A WebSocket handshake without Sec-Fetch-Site: the Origin host decides.
+    ws = [("Host", "ws-uv.canfar.net"), ("Origin", "https://evil.example")]
+    assert "Authorization" not in dict(proxy.openscience_headers(ws, TOKEN, websocket=True))
+    ws[1] = ("Origin", "https://ws-uv.canfar.net")
+    assert dict(proxy.openscience_headers(ws, TOKEN, websocket=True))["Authorization"]
 
 
 def test_hub_route_is_passed_through_untouched(session: dict) -> None:

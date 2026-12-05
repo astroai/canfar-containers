@@ -204,10 +204,39 @@ def rewrite_location(value: str) -> str:
     return PREFIX + value
 
 
+def same_origin(items: Iterable[tuple[str, str]]) -> bool:
+    """True unless the browser says the request came from another site.
+
+    No Origin: not a cross-site browser request. Sec-Fetch-Site decides when
+    sent; Chromium omits it on WebSocket handshakes, so then the Origin host
+    must match the Host (or X-Forwarded-Host) the browser used.
+    """
+    headers = {k.lower(): v for k, v in items}
+    origin = (headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    site = headers.get("sec-fetch-site")
+    if site is not None:
+        return site.strip().lower() in ("same-origin", "none")
+    origin_host = urlsplit(origin).netloc.lower()
+    browser_hosts = {
+        h.split(",", 1)[0].strip().lower()
+        for h in (headers.get("host"), headers.get("x-forwarded-host"))
+        if h
+    }
+    return bool(origin_host) and origin_host in browser_hosts
+
+
 def openscience_headers(
     items: Iterable[tuple[str, str]], token: str | None, *, websocket: bool = False
 ) -> list[tuple[str, str]]:
-    """Requests as the loopback client OpenScience expects."""
+    """Requests as the loopback client OpenScience expects.
+
+    Only same-origin requests get the loopback Origin and the session bearer:
+    a page on another site must not drive OpenScience with the user's cookies.
+    """
+    items = list(items)
+    trusted = same_origin(items)
     out: list[tuple[str, str]] = []
     for key, value in items:
         lk = key.lower()
@@ -215,13 +244,13 @@ def openscience_headers(
             continue
         if not websocket and (lk in HOP_BY_HOP or lk == "accept-encoding"):
             continue
-        if lk == "origin":
+        if lk == "origin" and trusted:
             value = f"http://{OPENSCIENCE_HOST}:{OPENSCIENCE_PORT}"
         out.append((key, value))
     out.append(("Host", f"{OPENSCIENCE_HOST}:{OPENSCIENCE_PORT}"))
     if not websocket:
         out.append(("Accept-Encoding", "identity"))
-    if token:
+    if token and trusted:
         out.append(("Authorization", f"Bearer {token}"))
     return out
 
