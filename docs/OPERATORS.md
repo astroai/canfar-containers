@@ -33,8 +33,9 @@ flowchart LR
 | `openscience` | `…/astroai/openscience:<tag>` | Contributed | 5000 | Yes |
 | `openresearch` | `…/astroai/openresearch:<tag>` | Contributed | 5000 | Yes |
 | `studio` | `…/astroai/studio:<tag>` | Contributed | 5000 | Yes |
-| `ray-manager` | `…/astroai/ray-manager:<tag>` | Contributed | 5000 | Yes |
+| `ray-manager` | `…/astroai/ray-manager:<tag>` | Headless (default) / Contributed | 5000 | Contributed mode only |
 | `ray-worker` | `…/astroai/ray-worker:<tag>` | Headless | — | No — manager launches |
+| `ray-worker-improc` | `…/astroai/ray-worker-improc:<tag>` | Headless | — | No — pool `image=ray-worker-improc`; not in `build-all` |
 | `notebook` | `…/astroai/notebook:<tag>` | Notebook | 8888 | Not in `build-all` |
 | `terminal` | `…/astroai/terminal:<tag>` | Contributed | 5000 | Yes |
 | `improc-notebook` | `…/astroai/improc-notebook:<tag>` | Notebook | 8888 | Not in `build-all` |
