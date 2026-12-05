@@ -26,6 +26,7 @@ def token_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("RAY_AUTH_TOKEN_PATH", raising=False)
     monkeypatch.delenv("RAY_MANAGER_AUTH", raising=False)
     monkeypatch.delenv("RAY_MANAGER_API_SECRET", raising=False)
+    monkeypatch.delenv("RAY_AUTH_MODE", raising=False)
     (tmp_path / ".ray").mkdir()
     (tmp_path / ".ray" / "auth_token").write_text(TOKEN + "\n")
     auth._cache.clear()
@@ -76,6 +77,17 @@ def test_proxy_replaces_caller_credentials(token_home: Path) -> None:
         ]
     )
     assert headers == {"Accept": "application/json", "Authorization": f"Bearer {TOKEN}"}
+
+
+def test_no_upstream_token_when_the_head_has_auth_disabled(
+    token_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ray 2.61: a head started without token auth rejects requests that carry one.
+    monkeypatch.setenv("RAY_AUTH_MODE", "disabled")
+    assert auth.upstream_auth_headers() == {}
+    assert "Authorization" not in dashboard_proxy._filter_request_headers([("Accept", "*/*")])
+    monkeypatch.setenv("RAY_AUTH_MODE", "token")
+    assert auth.upstream_auth_headers() == {"Authorization": f"Bearer {TOKEN}"}
 
 
 def test_upstream_maps_wildcard_host(monkeypatch: pytest.MonkeyPatch) -> None:
