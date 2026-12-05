@@ -157,8 +157,11 @@ if grep -q "token file .* is not readable" <<< "$(wlog "${CLUSTER_ID}-missing")"
 else
     fail "missing token file: no clear error"
 fi
+# nomode (RAY_AUTH_MODE set but empty): Ray 2.60 starts and the head refuses
+# it; Ray 2.61 refuses the empty mode itself ("Invalid RAY_AUTH_MODE ''").
+# Either way the worker must not join (checked above) and must say why.
 for w in wrong nomode; do
-    if grep -qiE "InvalidAuthToken|AuthenticationError" <<< "$(wlog "${CLUSTER_ID}-${w}")"; then
+    if grep -qiE "InvalidAuthToken|AuthenticationError|Invalid RAY_AUTH_MODE" <<< "$(wlog "${CLUSTER_ID}-${w}")"; then
         pass "${w} token: Ray refuses with an auth error"
     else
         fail "${w} token: no auth error in the worker log"
