@@ -43,6 +43,26 @@ got="$(USER=bob env -u LOGNAME bash -c \
     'source "$1"; astroai_ensure_user; echo "${USER}/${LOGNAME}"' _ "${ROOT}/scripts/lib/astroai-env-common.sh")"
 [[ "${got}" == bob/bob ]] && pass "LOGNAME follows USER" || fail "LOGNAME: got ${got}"
 
+# A uid without a passwd entry and no USER: `id -un` prints the uid and fails.
+mkdir -p "${TMP}/noname"
+printf '#!/bin/sh\ncase "$1" in -un) echo 54321; exit 1;; -u) echo 54321;; esac\n' >"${TMP}/noname/id"
+chmod +x "${TMP}/noname/id"
+# shellcheck disable=SC2016
+got="$(env -i PATH="${TMP}/noname:/usr/bin:/bin" HOME=/tmp bash -c \
+    'source "$1"; astroai_user_name; astroai_ensure_user; echo "${USER}"' _ "${ROOT}/scripts/lib/astroai-env-common.sh")"
+[[ "${got}" == $'uid54321\nuid54321' ]] && pass "passwd-less uid: one-line name" \
+    || fail "passwd-less uid name: $(printf %q "${got}")"
+# shellcheck disable=SC2016
+got="$(env -i PATH=/usr/bin:/bin SCRATCH=/nonexistent TMPDIR=/also-missing bash -c \
+    'source "$1"; astroai_session_state_root' _ "${ROOT}/scripts/lib/astroai-env-common.sh")"
+[[ "${got}" == /scratch || "${got}" == /tmp ]] && pass "state root skips missing dirs" \
+    || fail "state root: ${got}"
+for s in startup-studio startup-openscience; do
+    if grep -q 'id -un 2>/dev/null || echo' "${ROOT}/scripts/${s}.sh"; then
+        fail "${s}.sh builds a name from \$(id -un || echo ...)"
+    fi
+done
+
 # --- 3. PATH order: platform pair, then science venv ahead of it ------------
 base_path="/usr/local/bin:/usr/bin:/bin:/opt/canfar/bin"
 # shellcheck disable=SC2016

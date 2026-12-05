@@ -29,20 +29,36 @@ astroai_boot_log() {
 }
 
 # CANFAR runs sessions as the user's uid, which may have no passwd entry, and
-# USER may be unset: Python's getpass.getuser() (torch.compile caches, ...) and
-# tools that name files after the user then fail. Take the name from LOGNAME,
-# the /arc/home/<name> home, or `id -un` when the uid resolves.
-astroai_ensure_user() {
+# USER may be unset. `id -un` then prints the bare uid AND fails, so
+# `$(id -un || echo x)` yields "<uid>\nx". The name comes from USER, LOGNAME,
+# the /arc/home/<name> home, `id -un` when it succeeds, else uid<N>.
+astroai_user_name() {
     local name="${USER:-${LOGNAME:-}}"
     if [[ -z "${name}" && "${HOME:-}" == /arc/home/?* ]]; then
         name="${HOME#/arc/home/}"
         name="${name%%/*}"
     fi
-    if [[ -z "${name}" ]]; then
-        name="$(id -un 2>/dev/null)" || name=""
-    fi
-    [[ -n "${name}" ]] || return 0
+    [[ -n "${name}" ]] || name="$(id -un 2>/dev/null)" || name=""
+    printf '%s\n' "${name:-uid$(id -u)}"
+}
+
+# Python's getpass.getuser() (torch.compile caches, ...) and tools that name
+# files after the user fail without USER/LOGNAME and a passwd entry.
+astroai_ensure_user() {
+    local name
+    name="$(astroai_user_name)"
     export USER="${USER:-${name}}" LOGNAME="${LOGNAME:-${name}}"
+}
+
+# Per-session state (tokens, logs, TMPDIR) on scratch, which dies with the
+# session: the first writable of $SCRATCH, /scratch, $TMPDIR (it may name a
+# directory that does not exist yet), /tmp.
+astroai_session_state_root() {
+    local root
+    for root in "${SCRATCH:-}" /scratch "${TMPDIR:-}" /tmp; do
+        [[ -n "${root}" && -d "${root}" && -w "${root}" ]] && break
+    done
+    printf '%s\n' "${root}"
 }
 
 # Browser tab: Skaha sets the pod hostname to the session name (lowercase).

@@ -11,12 +11,9 @@ export ASTROAI_AGENT_WIZARD_PORT="${ASTROAI_AGENT_WIZARD_PORT:-4792}"
 
 # Bind :5000 before common-init: walking a large CephFS home can outlast the
 # Skaha liveness probe. Session state (token, flags, logs) lives on scratch.
-_os_user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}"
-# An inherited TMPDIR may name a directory that does not exist yet: /tmp last.
-for _os_root in "${SCRATCH:-}" "${TMPDIR:-}" /tmp; do
-    [[ -n "${_os_root}" && -d "${_os_root}" && -w "${_os_root}" ]] && break
-done
-_os_state="${_os_root}/.openscience-${_os_user}"
+# shellcheck disable=SC1091
+source /opt/astroai/lib/astroai-env-common.sh
+_os_state="$(astroai_session_state_root)/.openscience-$(astroai_user_name)"
 export ASTROAI_OPENSCIENCE_STATE="${ASTROAI_OPENSCIENCE_STATE:-${_os_state}}"
 _os_state="${ASTROAI_OPENSCIENCE_STATE}"
 mkdir -p "${_os_state}"

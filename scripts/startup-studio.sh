@@ -16,12 +16,10 @@ export ASTROAI_MARIMO_PORT="${ASTROAI_MARIMO_PORT:-2718}"
 export ASTROAI_TAB_TITLE="${ASTROAI_TAB_TITLE:-CANFAR Studio}"
 
 # Per-session state on scratch (dies with the session; Settings snapshots carry it to /arc).
-_user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}"
-# An inherited TMPDIR may name a directory that does not exist yet: /tmp last.
-for _root in "${SCRATCH:-}" /scratch "${TMPDIR:-}" /tmp; do
-    [[ -n "${_root}" && -d "${_root}" && -w "${_root}" ]] && break
-done
-_dsh_state="${_root}/.dsh-${_user}"
+# shellcheck disable=SC1091
+source /opt/astroai/lib/astroai-env-common.sh
+_root="$(astroai_session_state_root)"
+_dsh_state="${_root}/.dsh-$(astroai_user_name)"
 mkdir -p "${_dsh_state}/logs" "${_dsh_state}/tmp" "${_dsh_state}/pnpm-store" "${_dsh_state}/pnpm-home" \
     "${_dsh_state}/tools"
 # The proxy drops tools/<id> when a tab with "start" is first opened; the loop
