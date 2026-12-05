@@ -419,7 +419,9 @@ if wait_nodes $((before + 1)) 90; then
 else
     fail "stale-heartbeat worker never joined"; wlog "${CLUSTER_ID}-stale" | tail -10 >&2
 fi
-kill "${STALE_PID}" 2>/dev/null; wait "${STALE_PID}" 2>/dev/null
+# wait returns 143 for the killed loop; under -e that would end the script.
+kill "${STALE_PID}" 2>/dev/null || true
+wait "${STALE_PID}" 2>/dev/null || true
 # The heartbeat is no longer touched: after 25 s the worker must go.
 deadline=$((SECONDS + 90)); t0=${SECONDS}
 while (( SECONDS < deadline )); do
