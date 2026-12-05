@@ -58,6 +58,7 @@ _LIB = Path(__file__).resolve().parent
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 import ray_head  # noqa: E402
+from canfar_owner_gate import OwnerGate, guard  # noqa: E402
 from session_title import stick_html_title  # noqa: E402
 
 PUBLIC_PORT = int(os.environ.get("ASTROAI_STUDIO_PORT", "5000"))
@@ -1262,6 +1263,9 @@ class DshProxyHandler(BaseHTTPRequestHandler):
         sys.stderr.write("dsh-proxy: %s\n" % (fmt % args))
 
     def _handle(self) -> None:
+        # Only the session owner (CANFAR login cookie) or loopback gets past here.
+        if not guard(self, GATE):
+            return
         public = upstream_path(self.path)
         parsed = urlparse(public)
         route = parsed.path or "/"
@@ -1348,7 +1352,11 @@ class DshProxyHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _handle  # noqa: N815
 
 
+GATE = OwnerGate()
+
+
 def main() -> int:
+    sys.stderr.write(f"dsh-proxy: {GATE.describe()}\n")
     server = ThreadingHTTPServer(("0.0.0.0", PUBLIC_PORT), DshProxyHandler)
     server.daemon_threads = True
     routes = " ".join(f"{t['prefix']}→:{t['port']}" for t in TABS)

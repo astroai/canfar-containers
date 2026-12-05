@@ -69,6 +69,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tmux \
 
 COPY scripts/ghostty-web-server.mjs /opt/ghostty-web/server.mjs
 COPY scripts/ghostty-web-client.mjs /opt/ghostty-web/client.mjs
+COPY scripts/canfar-owner-gate.mjs /opt/ghostty-web/canfar-owner-gate.mjs
 RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && npm install --omit=dev --prefix /opt/ghostty-web \
         "ghostty-web@${GHOSTTY_WEB_VERSION}" \

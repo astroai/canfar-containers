@@ -28,6 +28,7 @@ trap cleanup EXIT
 
 docker run -d --name "${NAME}" -u "$(id -u):$(id -g)" \
     -e HOME=/arc/home/testuser -e USER=testuser -e skaha_sessionid=listeners01 \
+    -e CANFAR_OWNER_GATE=off \
     -v "${HOME_DIR}:/arc/home/testuser" -v "${SCRATCH}:/scratch" \
     -p 127.0.0.1::5000 "${FULL_IMAGE}" /skaha/startup.sh >/dev/null
 PORT="$(docker port "${NAME}" 5000/tcp | head -1 | sed 's/.*://')"

@@ -123,6 +123,7 @@ RUN command -v tmux \
         > /etc/tmux.conf
 COPY scripts/ghostty-web-server.mjs /opt/ghostty-web/server.mjs
 COPY scripts/ghostty-web-client.mjs /opt/ghostty-web/client.mjs
+COPY scripts/canfar-owner-gate.mjs /opt/ghostty-web/canfar-owner-gate.mjs
 RUN npm install --omit=dev --prefix /opt/ghostty-web \
         "ghostty-web@${GHOSTTY_WEB_VERSION}" \
         "@lydell/node-pty@${NODE_PTY_VERSION}" \

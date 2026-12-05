@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import pty from "@lydell/node-pty";
 import { WebSocketServer } from "ws";
+import { OwnerGate, guardRequest, guardUpgrade } from "./canfar-owner-gate.mjs";
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,6 +19,8 @@ const TITLE = process.env.ASTROAI_TAB_TITLE || "AstroAI Terminal";
 const BACK_HREF = process.env.ASTROAI_TERMINAL_BACK_HREF || "";
 const BACK_LABEL = process.env.ASTROAI_TERMINAL_BACK_LABEL || "Back";
 const CWD = process.env.PWD || process.cwd();
+// Only the session owner (CANFAR login cookie) or loopback gets a shell.
+const GATE = new OwnerGate();
 
 function stickTitleScript(title) {
   return `<script data-astroai-tab="1">(function(){var t=${JSON.stringify(title)};function s(){if(document.title!==t)document.title=t}s();addEventListener('load',s);var el=document.querySelector('title');if(el)new MutationObserver(s).observe(el,{childList:true,characterData:true,subtree:true});})();</script>`;
@@ -105,7 +108,7 @@ function requestUrl(req) {
   }
 }
 
-const httpServer = http.createServer((req, res) => {
+const httpServer = http.createServer(async (req, res) => {
   const url = requestUrl(req);
   if (!url) {
     res.writeHead(400);
@@ -113,6 +116,7 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
   const pathname = url.pathname;
+  if (!(await guardRequest(GATE, req, res, pathname))) return;
   if (pathname === "/" || pathname === "/index.html") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(HTML);
@@ -141,12 +145,14 @@ const httpServer = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ noServer: true });
-httpServer.on("upgrade", (req, socket, head) => {
+httpServer.on("upgrade", async (req, socket, head) => {
+  socket.on("error", () => socket.destroy());
   const url = requestUrl(req);
   if (!url || (url.pathname !== "/ws" && !url.pathname.endsWith("/ws"))) {
     socket.destroy();
     return;
   }
+  if (!(await guardUpgrade(GATE, req, socket))) return;
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
 
@@ -193,4 +199,5 @@ process.on("SIGTERM", () => process.exit(0));
 
 httpServer.listen(PORT, HOST, () => {
   console.log(`ghostty-web listening on http://${HOST}:${PORT}/ cwd=${CWD}`);
+  console.log(`ghostty-web: ${GATE.describe()}`);
 });

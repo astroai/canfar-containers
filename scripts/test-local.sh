@@ -52,7 +52,8 @@ run_docker() {
 
 PORT="${PORT:-5000}"
 CONTAINER_PORT=5000
-EXTRA_ENV=(-e "skaha_sessionid=${SESSION_ID}")
+# The owner gate wants a CANFAR login cookie; off for a browser on localhost.
+EXTRA_ENV=(-e "skaha_sessionid=${SESSION_ID}" -e CANFAR_OWNER_GATE=off)
 RUN_CMD=(/skaha/startup.sh)
 # Contributed ingress strips /session/contrib/<id>; container serves at /
 ACCESS_URL="http://127.0.0.1:${PORT}/"

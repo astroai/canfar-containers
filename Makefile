@@ -273,6 +273,17 @@ test-local: ## verify session images (parallel; ray-worker: make test-ray)
 	./scripts/test-work-overlay.sh
 	./scripts/test-status-arc-project.sh
 	$(MAKE) test-listeners
+	$(MAKE) test-owner-gate
+
+# Contributed UI images: only the owner's CANFAR login gets past :5000
+# (docs/SECURITY.md), checked against a stub whoami.
+.PHONY: test-owner-gate
+test-owner-gate: ## contributed images: owner gate (stub whoami)
+	@fails=0; \
+	for img in studio terminal openscience openresearch; do \
+		TAG=$(BUILD_TAG) ./scripts/test-owner-gate-local.sh "$$img" || fails=$$((fails + 1)); \
+	done; \
+	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) failed the owner gate test." >&2; exit 1; fi
 
 # Contributed UI images: only the :5000 front listens beyond loopback (the
 # tabs are opened first so tools that start on first use are running).
@@ -300,6 +311,7 @@ test-agent-local: ## agent command matrix on all session images (local, mounted 
 test-studio-local: ## Studio: Connect token, Chat + Settings tabs, Lab auth via proxy, onboarding, save/restore
 	@chmod +x scripts/test-studio-local.sh
 	@TAG=$(BUILD_TAG) ./scripts/test-studio-local.sh
+	@TAG=$(BUILD_TAG) ./scripts/test-owner-gate-local.sh studio
 
 test-ray: build-ray build-base ## Ray image checks + local cluster join + UI
 	chmod +x scripts/test-ray-*.sh scripts/test-astroai-lab-loop.sh scripts/ray-head-start.sh \
@@ -399,6 +411,9 @@ test-host: ## docker-free checks (selfchecks, session shell, proxies, agent-wiza
 	python3 scripts/lib/test_studio_canfar_proxy.py
 	python3 scripts/lib/test_studio_ray_route.py
 	python3 scripts/lib/test_orx_wire_compute.py
+	python3 scripts/lib/test_canfar_owner_gate.py
+	@if command -v node >/dev/null 2>&1; then node scripts/test_canfar_owner_gate.mjs; \
+	else echo "test-host: node not installed, canfar-owner-gate.mjs check skipped"; fi
 	python3 scripts/lib/test_session_title.py
 	uvx --quiet --with pytest pytest -q scripts/lib/test_ipython_kernel_config.py \
 		scripts/lib/test_openscience_canfar_proxy.py scripts/lib/test_openscience_wrapper.py

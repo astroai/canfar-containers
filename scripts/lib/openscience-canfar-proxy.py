@@ -34,6 +34,7 @@ _LIB = Path(__file__).resolve().parent
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 from astroai_lab_dock import OPENSCIENCE_TOOLS, lab_dock_html  # noqa: E402
+from canfar_owner_gate import OwnerGate, guard  # noqa: E402
 
 PUBLIC_PORT = int(os.environ.get("ASTROAI_PUBLIC_PORT", "5000"))
 OPENSCIENCE_HOST = os.environ.get("ASTROAI_OPENSCIENCE_HOST", "127.0.0.1")
@@ -449,6 +450,9 @@ class OpenScienceProxyHandler(BaseHTTPRequestHandler):
         sys.stderr.write("openscience-proxy: %s\n" % (fmt % args))
 
     def _proxy(self) -> None:
+        # Only the session owner (CANFAR login cookie) or loopback gets past here.
+        if not guard(self, GATE):
+            return
         parts = urlsplit(self.path)
         route = parts.path or "/"
         if PREFIX and (route == PREFIX or route.startswith(PREFIX + "/")):
@@ -498,7 +502,11 @@ class OpenScienceProxyHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _proxy  # noqa: N815
 
 
+GATE = OwnerGate()
+
+
 def main() -> int:
+    sys.stderr.write(f"openscience-proxy: {GATE.describe()}\n")
     server = ThreadingHTTPServer(("0.0.0.0", PUBLIC_PORT), OpenScienceProxyHandler)
     sys.stderr.write(
         f"openscience-proxy: listening 0.0.0.0:{PUBLIC_PORT} → "

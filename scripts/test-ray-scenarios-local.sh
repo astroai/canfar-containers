@@ -327,7 +327,7 @@ STUDIO_NAME="${CLUSTER_ID}-studio"
 CONTAINERS+=("${STUDIO_NAME}")
 # Studio's proxy (stdlib) from this checkout, as another session of the user.
 docker run -d --name "${STUDIO_NAME}" --network "${NETWORK}" -u "$(id -u):$(id -g)" \
-    -e HOME="${HOME_IN}" -e USER=testuser -e skaha_sessionid=studio1 \
+    -e HOME="${HOME_IN}" -e USER=testuser -e skaha_sessionid=studio1 -e CANFAR_OWNER_GATE=off \
     -e ASTROAI_TABS_FILE=/src/config/studio-tabs.json -e ASTROAI_STUDIO_STATE=/tmp/studio \
     -v "${ROOT}:/src:ro" -v "${FAKE_ARC}:/arc" --entrypoint python3 "${MGR}" \
     /src/scripts/lib/studio-canfar-proxy.py >/dev/null
@@ -387,6 +387,7 @@ DRV="${FAKE_ARC}/home/testuser/drv"
 mkdir -p "${DRV}/bin"
 cp "${ROOT}/scripts/lib/canfar-ray-headless-check.sh" "${ROOT}/scripts/lib/studio-canfar-proxy.py" \
     "${ROOT}/scripts/lib/session_title.py" "${ROOT}/scripts/lib/ray_head.py" \
+    "${ROOT}/scripts/lib/canfar_owner_gate.py" \
     "${ROOT}/config/studio-tabs.json" "${DRV}/"
 printf '#!/bin/sh\nexit 0\n' > "${DRV}/bin/canfar"
 cat > "${DRV}/bin/canfar-lab" <<STUB

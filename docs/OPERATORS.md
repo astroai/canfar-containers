@@ -94,6 +94,10 @@ DRY_RUN=1 ./scripts/harbor-cleanup.sh   # preview
 
 ## Platform boundary
 
+Skaha's ingress does not authenticate contributed sessions; the images admit
+only the owner's CANFAR login on `:5000` ([SECURITY.md](SECURITY.md)). Live
+`make test-canfar-session` tab checks need `CANFAR_SSO_COOKIE`.
+
 | Session type | Helm template | Container command | AstroAI `/skaha/startup.sh` |
 |--------------|---------------|-------------------|-----------------------------|
 | **Contributed** | `launch-contributed.yaml` | Image `CMD` | Yes |

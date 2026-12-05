@@ -678,7 +678,7 @@ run_headless() {
         || { echo "Could not create ${arc_dir}." >&2; return 1; }
     DRIVER_ARC_DIR="${arc_dir}"
     for src in lib/canfar-ray-headless-check.sh lib/studio-canfar-proxy.py lib/session_title.py \
-               lib/ray_head.py ../config/studio-tabs.json; do
+               lib/ray_head.py lib/canfar_owner_gate.py ../config/studio-tabs.json; do
         "${VCP}" --cert "${CERT}" "${here}/${src}" "${arc_dir}/${src##*/}" >/dev/null \
             || { echo "Could not copy ${src} to /arc." >&2; return 1; }
         DRIVER_FILES+=("${src##*/}")

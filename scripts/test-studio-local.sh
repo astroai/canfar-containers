@@ -46,7 +46,7 @@ start_session() {
     docker rm -f "${NAME}" >/dev/null 2>&1 || true
     docker run -d --name "${NAME}" -u "$(id -u):$(id -g)" \
         -e HOME=/arc/home/testuser -e USER=testuser -e SCRATCH=/scratch \
-        -e skaha_sessionid="${SESSION_ID}" \
+        -e skaha_sessionid="${SESSION_ID}" -e CANFAR_OWNER_GATE=off \
         -p "${HOST_PORT}:5000" \
         -v "${FAKE_HOME}:/arc/home/testuser" -v "${scratch}:/scratch" \
         "${IMAGE}" >/dev/null

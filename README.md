@@ -57,6 +57,7 @@ flowchart TB
 | [docs/RAY.md](docs/RAY.md) | Ray clusters — manager + workers |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Developers — clone, build, test, PRs |
 | [docs/OPERATORS.md](docs/OPERATORS.md) | Maintainers — push, register, smoke tests |
+| [docs/SECURITY.md](docs/SECURITY.md) | Who can open a session: the owner gate and its limits |
 
 In-session: `canfar lab --help` · `less /opt/astroai/USAGE.md`
 
