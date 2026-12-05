@@ -177,7 +177,11 @@ RUN curl -fsSL -o /tmp/glow.tar.gz \
     && mdcat --version \
     && ov --version
 
-ENV LANG=en_US.UTF-8 \
+# /opt/canfar/bin last: headless jobs (no profile) find the CADC clients and
+# canfar-lab while python3 stays the system interpreter. Shells and session
+# startups put /opt/canfar/bin:/opt/astroai/bin first (astroai-profile.sh).
+ENV PATH="${PATH}:/opt/canfar/bin" \
+    LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \
     TERM=xterm-256color \
     SHELL=/bin/bash \

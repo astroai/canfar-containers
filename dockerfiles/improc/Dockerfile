@@ -234,8 +234,8 @@ RUN TARBALL=topcat-full.jar \
 # Science Python (uv) — one venv, one CUDA 12 toolkit.
 # torch (cu126 index), tensorflow[and-cuda] (MaxiMask), and jax[cuda12]
 # (scarlet2) are one transaction so a single nvidia-*-cu12 set is kept.
-# torchfits/torchsky need torch>=2.14;<2.15; torchregress needs >=2.14.1.
-# There is no cu129 wheel for 2.14.x — pin cu126. PyPI's default torch is
+# torchregress needs torch>=2.14.1. The cu126 index tops out at 2.14.1 (2.15
+# is cu132/cpu only), so torch stays pinned there. PyPI's default torch is
 # often CUDA 13; unsafe-best-match + the local version pin select cu126.
 # ngmix is not on PyPI. scarlet + tractor have no usable wheels; build from git.
 # Do not assert torch.cuda.is_available() here — builds have no GPU.
@@ -327,3 +327,7 @@ RUN set -euo pipefail; \
     /opt/astroai/venv/improc/bin/python /opt/astroai/check-improc-python.py; \
     /opt/astroai/venv/improc/bin/python -c "import ccdproc, photutils, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, astropy_healpix, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__"; \
     echo "improc smoke OK"
+
+# Headless jobs run without a profile: python3 is the improc venv, as in a
+# session shell (improc-profile.sh) and in specproc.
+ENV PATH="/opt/astroai/venv/improc/bin:${PATH}"

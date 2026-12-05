@@ -161,4 +161,15 @@ run "mdcat render" mdcat "$tmpdir/t.md"
 exit "$missing"
 '
 
+# Headless sessions run the command with the image PATH only (no profile, no
+# passwd entry): the CADC clients and canfar-lab must be found, python3 is the
+# system interpreter, and nothing puts PATH lines in a home dotfile.
+docker run --rm -u 54321:54321 -e HOME=/tmp "${IMAGE}" sh -c '
+set -e
+for c in cadcget vls vcp canfar canfar-lab; do command -v "$c" >/dev/null || { echo "FAIL: headless PATH lacks $c"; exit 1; }; done
+[ "$(command -v python3)" = /usr/local/bin/python3 ] || { echo "FAIL: headless python3 is $(command -v python3)"; exit 1; }
+! grep -qsF /usr/local/bin /root/.bashrc || { echo "FAIL: PATH line in /root/.bashrc"; exit 1; }
+echo "PASS: headless PATH (CADC clients, canfar-lab, system python3)"
+'
+
 echo "base local smoke passed for ${IMAGE}"
