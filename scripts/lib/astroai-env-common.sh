@@ -1,6 +1,8 @@
+# shellcheck shell=bash
 # Session path + quota helpers for AstroAI startup scripts.
 # Env save/resume/workspace logic lives in astroai — do not duplicate here.
 
+# shellcheck disable=SC2034  # read by callers that source this file
 ASTROAI_ENV_COMMON_LOADED=1
 set -o pipefail 2>/dev/null || true
 
@@ -23,7 +25,24 @@ astroai_boot_log() {
     echo "[astroai-boot] ${line}" >&2 || true
     dir="${CANFAR_LAB_CONFIG_DIR:-${HOME}/.canfar/lab}"
     mkdir -p "${dir}" 2>/dev/null || return 0
-    echo "${line}" >> "${dir}/boot.log" 2>/dev/null || true
+    { echo "${line}" >> "${dir}/boot.log"; } 2>/dev/null || true
+}
+
+# CANFAR runs sessions as the user's uid, which may have no passwd entry, and
+# USER may be unset: Python's getpass.getuser() (torch.compile caches, ...) and
+# tools that name files after the user then fail. Take the name from LOGNAME,
+# the /arc/home/<name> home, or `id -un` when the uid resolves.
+astroai_ensure_user() {
+    local name="${USER:-${LOGNAME:-}}"
+    if [[ -z "${name}" && "${HOME:-}" == /arc/home/?* ]]; then
+        name="${HOME#/arc/home/}"
+        name="${name%%/*}"
+    fi
+    if [[ -z "${name}" ]]; then
+        name="$(id -un 2>/dev/null)" || name=""
+    fi
+    [[ -n "${name}" ]] || return 0
+    export USER="${USER:-${name}}" LOGNAME="${LOGNAME:-${name}}"
 }
 
 # Browser tab: Skaha sets the pod hostname to the session name (lowercase).
@@ -201,7 +220,8 @@ astroai_quota_startup_check() {
     local proj_path
     proj_path="$(astroai_find_arc_project_root)"
     if [[ -n "${proj_path}" ]]; then
-        local proj_label="project ($(basename "${proj_path}"))"
+        local proj_label
+        proj_label="project ($(basename "${proj_path}"))"
         astroai_check_quota "${proj_path}" "${proj_label}" || warned=1
     fi
 

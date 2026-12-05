@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # AstroAI image shell hook — platform PATH + user CLI dirs.
 # Session paths, caches, and hooks live in astroai-lab (/etc/astroai-lab/profile.sh).
 #
@@ -15,8 +16,10 @@ export WORK="${SRCDIR}"
 export SCRATCH="${TMP_SCRATCH_DIR:-${SCRATCH:-/scratch}}"
 
 # Platform clients (/opt/canfar) first — canfar-lab env export runs from profile.sh below.
+# The pair marks an outer shell that already did this; base's image PATH only
+# appends /opt/canfar/bin (headless jobs), which does not count.
 case ":${PATH}:" in
-    *":/opt/canfar/bin:"*) ;;
+    *":/opt/canfar/bin:/opt/astroai/bin:"*) ;;
     *) export PATH="/opt/canfar/bin:/opt/astroai/bin:${PATH}" ;;
 esac
 
