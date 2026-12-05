@@ -245,6 +245,9 @@ push-latest-tags: ## point :latest at existing :$(TAG) digests in Harbor
 	done
 
 .PHONY: release-push release-push-ray release-push-improc release-push-specproc
+# --pull: a release re-resolves python:3.13-slim, debian, rust, node and bun
+# instead of reusing whatever this machine cached (a local release build:
+# make build-all BAKE_FLAGS="--load --pull" BUILD_TAG=$(TAG)).
 # Releases ship canfar-lab from PyPI or a released wheel. A dev/rc wheel left
 # in CANFAR_LAB_DIST would end up in base and every image built on it:
 # refuse it unless ALLOW_DEV_CANFAR_LAB=1.
@@ -263,19 +266,19 @@ check-release-lab:
 	fi
 
 release-push: check-release-lab ## bake+push the public release group to Harbor as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) release
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) release
 	@$(MAKE) push-latest-tags IMAGES="$(SESSION_IMAGES)" TAG=$(TAG)
 
 release-push-ray: check-release-lab ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) ray-manager ray-worker
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) ray-manager ray-worker
 	@$(MAKE) push-latest-tags IMAGES="$(RAY_IMAGES)" TAG=$(TAG)
 
 release-push-improc: check-release-lab ## bake+push improc family as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(IMPROC_IMAGES)
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) $(IMPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(IMPROC_IMAGES)" TAG=$(TAG)
 
 release-push-specproc: check-release-lab ## bake+push specproc family as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(SPECPROC_IMAGES)
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) $(SPECPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(SPECPROC_IMAGES)" TAG=$(TAG)
 
 # ---------------------------------------------------------------------------
