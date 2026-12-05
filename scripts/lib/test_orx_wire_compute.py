@@ -184,6 +184,21 @@ def test_relay_follows_the_head_and_says_when_there_is_none() -> None:
     assert resp.status == 200
 
 
+def test_manager_needs_a_ray_manager_image_when_the_row_has_one() -> None:
+    studio = "images.canfar.net/astroai/studio:26.12"
+    manager = "images.canfar.net/astroai/ray-manager:26.12"
+    rows = [
+        # A Studio session that shares a manager name is not the manager.
+        {"name": "astroai-compute", "status": "Running", "image": studio},
+        {"name": "ray-manager", "status": "Running", "imageName": studio},
+        {"name": "anything", "status": "Running", "image": manager},
+        {"name": "raymgr", "status": "Pending"},  # no image: the name decides
+        {"name": "raymgr", "status": "Failed", "image": manager},
+    ]
+    got = [(r["name"], r["status"]) for r in wire.find_manager_sessions(rows)]
+    assert got == [("anything", "Running"), ("raymgr", "Pending")], got
+
+
 def test_watch_sees_head_json_written_later() -> None:
     _no_cluster()
     assert wire._local_jobs_address() == ""
