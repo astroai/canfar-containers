@@ -199,8 +199,8 @@ _start_tool() {
             # Image config comes from /etc/jupyter (system path); the user's own
             # ~/.jupyter settings and workspaces carry over between sessions.
             # No token here, so Jupyter's own same-origin checks stay on: the
-            # image config allows any Origin and skips XSRF (notebook images),
-            # which would let another site open kernels with the user's cookie.
+            # image config allows any Origin and skips XSRF, which would let
+            # another site open kernels with the user's cookie.
             # The proxy forwards the browser's Host, so same-origin passes.
             mkdir -p "${_dsh_state}/jupyter-runtime"
             (cd "${SRCDIR}" && JUPYTER_RUNTIME_DIR="${_dsh_state}/jupyter-runtime" \

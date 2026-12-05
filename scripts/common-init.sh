@@ -122,14 +122,14 @@ fi
 # Startup scripts exec(3) into ghostty-web/jupyter/etc. Drop the profile guard so login
 # children (bash -l in terminal tmux) re-source profile after /etc/profile.
 
-# Notebook-safe caches even when platform overrides Jupyter CMD.
+# Scratch-safe caches (TMPDIR, pip/uv) for every session kind.
 if command -v canfar-lab >/dev/null 2>&1; then
   astroai_boot_log "common-init:env export"
   eval "$(canfar-lab env export 2>/dev/null)" || true
   _astroai_ensure_tmpdir
   astroai_boot_log "common-init:env export done"
-  if [[ "${ASTROAI_SESSION_KIND:-}" == "notebook" || "${ASTROAI_LAB_ENSURE_KERNEL:-}" == "1" ]]; then
-    # Scratch-safe default kernel — notebook sessions only (slow pip install).
+  if [[ "${ASTROAI_LAB_ENSURE_KERNEL:-}" == "1" ]]; then
+    # Scratch-safe default kernel, on request only (slow pip install).
     canfar-lab kernel ensure --name astroai >/dev/null 2>&1 || true
   fi
   # Agent configs (MCP, rules, tools). Skills via npx skills — not AstroAI.
@@ -141,9 +141,8 @@ if command -v canfar-lab >/dev/null 2>&1; then
   _agent_setup="${ASTROAI_LAB_AGENT_SETUP:-}"
   if [[ -z "${_agent_setup}" ]]; then
     case "${ASTROAI_SESSION_KIND:-}" in
-      # marimo runs its own `agent setup marimo` in startup — avoid lock race.
       # studio: its Settings tab restores agents itself (canfar lab web --restore).
-      openresearch|vscode) _agent_setup="bg" ;;
+      openresearch) _agent_setup="bg" ;;
       *) _agent_setup=0 ;;
     esac
   fi

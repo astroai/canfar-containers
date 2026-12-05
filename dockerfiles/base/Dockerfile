@@ -256,7 +256,7 @@ RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
     && bash /opt/astroai/lib/install-ray-lab.sh --wheel-only /opt/canfar \
         /opt/astroai/lib/ray-lab.txt /tmp/canfar-lab-dist
 
-COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh scripts/lib/skaha-proxy.sh \
+COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh \
      scripts/lib/session_title.py scripts/lib/ray_head.py scripts/astroai-whats-new.sh /opt/astroai/lib/
 COPY scripts/canfar-verify.sh scripts/canfar-verify-agents.sh scripts/bootstrap-canfar-registry.sh scripts/bootstrap-ray-manager-env.sh scripts/upgrade-cadc-tools.sh scripts/peek /opt/astroai/bin/
 RUN chmod a+rx /opt/astroai/bin/* /opt/astroai/lib/* \

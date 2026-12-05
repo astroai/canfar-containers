@@ -20,7 +20,7 @@ This file ships inside images as `/opt/astroai/USAGE.md`.
 4. Persist to `/arc/home` or `/arc/projects` before the session ends (`canfar lab save` / `git push`).
 5. `canfar lab save` snapshots your code (branches and unpushed work), environments, agent chats and open tabs to `~/.canfar/lab/snapshots/` on `/arc/home`; `canfar lab resume` brings the newest back in the next session (Studio does it at start).
 
-The first interactive shell on a new image prints `/opt/astroai/whats-new.txt` once per account (stamp: `~/.canfar/lab/whats-new-seen`). Later shells stay quiet. Notebook, Studio, and VS Code show it when you open their terminal. Set `ASTROAI_WHATS_NEW=0` to skip it.
+The first interactive shell on a new image prints `/opt/astroai/whats-new.txt` once per account (stamp: `~/.canfar/lab/whats-new-seen`). Later shells stay quiet. Studio shows it when you open a terminal (Terminal, JupyterLab or VS Code tab). Set `ASTROAI_WHATS_NEW=0` to skip it.
 
 ### Home base: CANFAR Studio
 
@@ -146,11 +146,6 @@ Compilers and editors are in interactive images; put CUDA/ML stacks in your pixi
 | Image | Notes |
 |-------|-------|
 | `terminal` | ghostty-web + tmux on `:5000` |
-| `notebook` | JupyterLab `:8888` (not in `build-all`). Stock Skaha may run platform Jupyter CMD — AstroAI `startup-notebook.sh` only with a platform override ([OPERATORS.md](OPERATORS.md)) |
-| `improc-terminal` / `specproc-terminal` | Same as `terminal` on the improc/specproc science PATH (not in `build-all`) |
-| `improc-notebook` / `specproc-notebook` | Same as `notebook`; default kernel is the science venv (not in `build-all`) |
-| `vscode` | OpenVSCode on `:5000` (not in `build-all`) |
-| `marimo` | Reactive `.py` notebooks; starter seeded once under `$SRCDIR/notebooks` (not in `build-all`) |
 | `openresearch` | Autoresearch UI (`orx`) on `:5000`; top-right pill → Terminal (`/astroai-terminal/`), AstroAI hub (`/astroai-agents/`), Compute |
 | `openscience` | OpenScience research workspace on `:5000` with the astroai CADC/VO tools and astronomy Python; bottom-right pill → hub (`/astroai-agents/`) and Compute |
 | `studio` | CANFAR Studio on `:5000`: Chat, Terminal, JupyterLab, marimo, VS Code and Settings tabs — see [STUDIO.md](STUDIO.md) |

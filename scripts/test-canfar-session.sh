@@ -1,21 +1,19 @@
 #!/bin/bash -e
-# Interactive-session smoke on CANFAR (contributed / notebook).
+# Interactive-session smoke on CANFAR (contributed sessions).
 #
-# Use when headless Skaha jobs stay Pending forever — contributed and notebook
-# kinds still schedule. Verifies: create → Running → connectURL HTTP healthy.
+# Use when headless Skaha jobs stay Pending forever — contributed sessions
+# still schedule. Verifies: create → Running → connectURL HTTP healthy.
 #
 # Usage:
 #   ./scripts/test-canfar-session.sh studio 26.08
 #   ./scripts/test-canfar-session.sh improc-studio 26.08
 #   ./scripts/test-canfar-session.sh specproc-studio 26.08
-#   ./scripts/test-canfar-session.sh notebook 26.08
-#   ./scripts/test-canfar-session.sh vscode 26.08
-#   ./scripts/test-canfar-session.sh marimo 26.08
+#   ./scripts/test-canfar-session.sh terminal 26.08
 #
 # Environment:
 #   REGISTRY, OWNER, CANFAR_TEST_TIMEOUT (default 900)
 
-IMAGE="${1:?image name required (studio|improc-studio|specproc-studio|notebook|marimo|vscode|terminal|openresearch|openscience|ray-manager)}"
+IMAGE="${1:?image name required (studio|improc-studio|specproc-studio|terminal|openresearch|openscience|ray-manager)}"
 TAG="${2:-${TAG:-latest}}"
 OWNER="${OWNER:-astroai}"
 REGISTRY="${REGISTRY:-images.canfar.net}"
@@ -36,10 +34,7 @@ SESSION_NAME="astroai-sess-${IMAGE}-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
 SESSION_ID=""
 FAILURES=0
 
-case "${IMAGE}" in
-    *notebook) KIND=notebook ;;
-    *)         KIND=contributed ;;
-esac
+KIND=contributed
 
 # Ray manager runs Ray head + Dashboard — needs ≥8 GiB (see RAY.md / OPERATORS).
 CPU="${CANFAR_TEST_CPU:-1}"

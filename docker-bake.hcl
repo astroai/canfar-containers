@@ -28,10 +28,7 @@ variable "PYTHON_VERSION" {
   default = "3.13"
 }
 
-# make build-all / release-push. marimo, vscode, notebook and the improc/specproc
-# terminal and notebook variants remain as targets, not in this group (Studio
-# covers them; make build-<name>). python is a bake parent,
-# not Harbor images.
+# make build-all / release-push. python is a bake parent, not a Harbor image.
 group "default" {
   targets = [
     "base",
@@ -113,24 +110,6 @@ target "terminal" {
   inherits   = ["_interface"]
   dockerfile = "dockerfiles/terminal/Dockerfile"
   tags       = ["${REGISTRY}/${OWNER}/terminal:${TAG}"]
-}
-
-target "notebook" {
-  inherits   = ["_interface"]
-  dockerfile = "dockerfiles/notebook/Dockerfile"
-  tags       = ["${REGISTRY}/${OWNER}/notebook:${TAG}"]
-}
-
-target "vscode" {
-  inherits   = ["_interface"]
-  dockerfile = "dockerfiles/vscode/Dockerfile"
-  tags       = ["${REGISTRY}/${OWNER}/vscode:${TAG}"]
-}
-
-target "marimo" {
-  inherits   = ["_interface"]
-  dockerfile = "dockerfiles/marimo/Dockerfile"
-  tags       = ["${REGISTRY}/${OWNER}/marimo:${TAG}"]
 }
 
 target "openresearch" {
@@ -240,22 +219,6 @@ target "improc-studio" {
   }
 }
 
-# Terminal on improc (ghostty-web + science PATH).
-target "improc-terminal" {
-  context    = "."
-  dockerfile = "dockerfiles/terminal/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/improc:${TAG}" = "target:improc"
-  }
-  tags = ["${REGISTRY}/${OWNER}/improc-terminal:${TAG}"]
-  args = {
-    REGISTRY  = "${REGISTRY}"
-    OWNER     = "${OWNER}"
-    BASE_NAME = "improc"
-    TAG       = "${TAG}"
-  }
-}
-
 # Headless spectroscopy stack (in build-all / release). Vendors pPXF and MOOG —
 # catalog image with redistribution caveats; see docs/OPERATORS.md.
 target "specproc" {
@@ -290,49 +253,3 @@ target "specproc-studio" {
   }
 }
 
-# Terminal on specproc (ghostty-web + science PATH).
-target "specproc-terminal" {
-  context    = "."
-  dockerfile = "dockerfiles/terminal/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/specproc:${TAG}" = "target:specproc"
-  }
-  tags = ["${REGISTRY}/${OWNER}/specproc-terminal:${TAG}"]
-  args = {
-    REGISTRY  = "${REGISTRY}"
-    OWNER     = "${OWNER}"
-    BASE_NAME = "specproc"
-    TAG       = "${TAG}"
-  }
-}
-
-target "specproc-notebook" {
-  context    = "."
-  dockerfile = "dockerfiles/specproc-notebook/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/specproc:${TAG}" = "target:specproc"
-  }
-  tags = ["${REGISTRY}/${OWNER}/specproc-notebook:${TAG}"]
-  args = {
-    REGISTRY  = "${REGISTRY}"
-    OWNER     = "${OWNER}"
-    BASE_NAME = "specproc"
-    TAG       = "${TAG}"
-  }
-}
-
-# JupyterLab on improc — default kernel is the science venv.
-target "improc-notebook" {
-  context    = "."
-  dockerfile = "dockerfiles/improc-notebook/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/improc:${TAG}" = "target:improc"
-  }
-  tags = ["${REGISTRY}/${OWNER}/improc-notebook:${TAG}"]
-  args = {
-    REGISTRY  = "${REGISTRY}"
-    OWNER     = "${OWNER}"
-    BASE_NAME = "improc"
-    TAG       = "${TAG}"
-  }
-}

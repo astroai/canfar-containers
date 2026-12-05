@@ -39,10 +39,8 @@ DEFAULT_IMAGES := \
 	studio improc-studio specproc-studio \
 	terminal
 
-# Buildable, not in build-all (Studio covers them; bake targets kept)
-EXTRA_IMAGES := marimo vscode notebook \
-	improc-terminal improc-notebook specproc-terminal specproc-notebook \
-	ray-worker-improc
+# Buildable, not in build-all
+EXTRA_IMAGES := ray-worker-improc
 
 ALL_IMAGES := $(DEFAULT_IMAGES) $(EXTRA_IMAGES)
 
@@ -88,35 +86,12 @@ help:
 	@echo "  make test-canfar-ray | test-canfar-ray-autoscale | test-canfar-ray-contributed | test-canfar-ray-gpu"
 	@echo "  make test-host              docker-free host self-checks"
 	@echo ""
-	@echo "Lint / sync"
+	@echo "Lint"
 	@echo "  make lint                   lint-doc-quota + lint-shell + test-host"
-	@echo "  make sync-marimo-starter | sync-notebook-starters | lint-doc-quota"
 	@echo ""
 	@echo "  make clean | clean-all"
 	@echo "  make harbor-cleanup       DRY_RUN=1 preview; omit DRY_RUN to delete stale Harbor tags"
 	@echo "  OWNER=$(OWNER)  REGISTRY=$(REGISTRY)  BUILD_TAG=$(BUILD_TAG)  TAG=$(TAG)"
-
-# ---------------------------------------------------------------------------
-# Sync (starters from sibling canfar-lab)
-# ---------------------------------------------------------------------------
-
-ASTROAI_LAB_DIR ?= $(shell test -d ../canfar-lab && echo ../canfar-lab || echo ../astroai-lab)
-ASTROAI_LAB_STARTER ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/starter.py
-ASTROAI_LAB_IPYNB ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/starter.ipynb
-ASTROAI_LAB_RAY_NB ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/ray_train.ipynb
-
-.PHONY: sync-marimo-starter sync-notebook-starters
-sync-marimo-starter: ## copy marimo starter.py from sibling astroai-lab checkout
-	@test -f "$(ASTROAI_LAB_STARTER)" || { echo "missing $(ASTROAI_LAB_STARTER)"; exit 1; }
-	cp "$(ASTROAI_LAB_STARTER)" config/notebooks/starter.py
-	@echo "updated config/notebooks/starter.py from $(ASTROAI_LAB_STARTER)"
-
-sync-notebook-starters: sync-marimo-starter ## copy all lab notebooks into config/notebooks
-	@test -f "$(ASTROAI_LAB_IPYNB)" || { echo "missing $(ASTROAI_LAB_IPYNB)"; exit 1; }
-	@test -f "$(ASTROAI_LAB_RAY_NB)" || { echo "missing $(ASTROAI_LAB_RAY_NB)"; exit 1; }
-	cp "$(ASTROAI_LAB_IPYNB)" config/notebooks/starter.ipynb
-	cp "$(ASTROAI_LAB_RAY_NB)" config/notebooks/ray_train.ipynb
-	@echo "updated config/notebooks/{starter.ipynb,ray_train.ipynb}"
 
 # ---------------------------------------------------------------------------
 # Build
@@ -411,9 +386,7 @@ test-host: ## docker-free checks (selfchecks, session shell, proxies, agent-wiza
 	python3 scripts/lib/test_studio_canfar_proxy.py
 	python3 scripts/lib/test_studio_ray_route.py
 	python3 scripts/lib/test_orx_wire_compute.py
-	python3 scripts/lib/test_astroai_html_proxy.py
 	python3 scripts/lib/test_session_title.py
-	python3 scripts/lib/test_canfar_marimo_env.py
 	uvx --quiet --with pytest pytest -q scripts/lib/test_ipython_kernel_config.py \
 		scripts/lib/test_openscience_canfar_proxy.py scripts/lib/test_openscience_wrapper.py
 	@! grep -F '[AstroAI]' config/starship.toml

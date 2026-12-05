@@ -36,26 +36,17 @@ flowchart LR
 | `ray-manager` | `…/astroai/ray-manager:<tag>` | Headless (default) / Contributed | 5000 | Contributed mode only |
 | `ray-worker` | `…/astroai/ray-worker:<tag>` | Headless | — | No — manager launches |
 | `ray-worker-improc` | `…/astroai/ray-worker-improc:<tag>` | Headless | — | No — pool `image=ray-worker-improc`; not in `build-all` |
-| `notebook` | `…/astroai/notebook:<tag>` | Notebook | 8888 | Not in `build-all` |
 | `terminal` | `…/astroai/terminal:<tag>` | Contributed | 5000 | Yes |
-| `improc-notebook` | `…/astroai/improc-notebook:<tag>` | Notebook | 8888 | Not in `build-all` |
-| `improc-terminal` | `…/astroai/improc-terminal:<tag>` | Contributed | 5000 | Not in `build-all` |
-| `specproc-notebook` | `…/astroai/specproc-notebook:<tag>` | Notebook | 8888 | Not in `build-all` |
-| `specproc-terminal` | `…/astroai/specproc-terminal:<tag>` | Contributed | 5000 | Not in `build-all` |
-| `marimo` | `…/astroai/marimo:<tag>` | Contributed | 5000 | Not in `build-all` |
-| `vscode` | `…/astroai/vscode:<tag>` | Contributed | 5000 | Not in `build-all` |
 
-OCI label `io.canfar.skaha.session.type` marks `headless` / `contributed` / `notebook`.
+OCI label `io.canfar.skaha.session.type` marks `headless` / `contributed`.
 
 Ray: the manager runs headless by default; register **`ray-manager`** as Contributed only
 for the opt-in contributed mode. Harbor labels: `ray-worker`, `ray-worker-improc` →
 `headless`; `ray-manager` → `headless` + `contributed`. See [RAY.md](RAY.md#images).
 Register **`improc-studio`** (Contributed, 5000). Leave **`improc`** headless for
 batch. Build/push: `make build-improc` / `make push-improc`. `terminal` is in
-`build-all`; `notebook`, `marimo`, `vscode` and the science terminal/notebook
-variants stay outside it (Studio covers them; `make build-<name>`).
-Legacy Harbor names `webterm` / `improc-webterm` were renamed to `terminal` /
-`improc-terminal` — `scripts/harbor-cleanup.sh` still knows the old repos.
+`build-all`. `scripts/harbor-cleanup.sh` still knows the legacy Harbor repos
+(`webterm` / `improc-webterm` and the retired standalone UI images Studio replaced).
 
 **`specproc` and `specproc-studio` are `astroai` catalog images.** The stack
 vendors pPXF and MOOG. `make build-all` and `make push-all` include them.
@@ -115,9 +106,6 @@ Session UIs listen at `/` on port **5000**.
 | Image | Proxy / listen notes |
 |-------|----------------------|
 | `terminal` | Listen `/` — relative `./client.mjs`, `./dist/*`, WebSocket under session path (ghostty-web) |
-| `vscode` | `--server-base-path /session/contrib/<id>` for URL generation |
-| `marimo` | Listen `/` — **no** `--base-url`; HTML proxy on :5000 sticks session name in tab |
-| `notebook` | Ingress keeps path; Jupyter `base_url=session/notebook/<id>`; `appName` = session name |
 | `openresearch` | Path-rewrite proxy on :5000 + HTML title stick; AstroAI pill (Terminal, hub, Compute); ghostty at `/astroai-terminal/` |
 | `openscience` | Loopback proxy on :5000 (bearer token, loopback Host/Origin, base path via `/__astroai/boot.js`); AstroAI pill (hub, Compute) at `/astroai-agents/` |
 | `studio`, `improc-studio`, `specproc-studio` | Tab-strip proxy (`studio-canfar-proxy.py`) on :5000: dsh Chat at `/`, Terminal, JupyterLab / marimo / VS Code (own base path, started on first open), Settings |
@@ -128,10 +116,7 @@ AstroAI images read it via `socket.gethostname()` (`scripts/lib/session_title.py
 
 | Mechanism | Images |
 |-----------|--------|
-| `ASTROAI_TAB_TITLE` + stick script | `terminal`, `improc-terminal` |
-| VS Code `window.title` | `vscode` |
-| JupyterLab `page_config.json` `appName` | `notebook`, `improc-notebook` |
-| `astroai-html-proxy.py` | `marimo` |
+| `ASTROAI_TAB_TITLE` + stick script | `terminal` |
 | `orx-canfar-proxy.py` / agent wizard / ghostty-web | `openresearch` |
 | `studio-canfar-proxy.py` (`ASTROAI_TAB_TITLE`) | `studio`, `improc-studio`, `specproc-studio` |
 | FastAPI HTML template | `ray-manager` |
@@ -140,17 +125,11 @@ Platform stock sessions (**CARTA**, **Firefly**, **desktop**) use third-party
 images; tab titles are app-defined unless those images honor pod hostname.
 Contributed AstroAI images above cover the interactive catalog operators register.
 
-### Notebook override (platform request)
-
-Stock notebook Jobs skip AstroAI `startup-notebook.sh`. To run the AstroAI
-entrypoint, ask the science-platform team for a per-image override that sets
-`command: ["/skaha/startup.sh"]` and passes the session id as `args` (port 8888).
-
 ## Science Portal checklist
 
 1. Push `images.canfar.net/astroai/*:<tag>` (sessions + Ray + improc stack).
 2. Register Contributed: `studio`, `improc-studio`, `specproc-studio`, `openscience`, `openresearch`, `ray-manager` → port **5000**.
-3. Leave `base`, `improc`, `specproc`, and `ray-worker` headless. `python` is bake-only, never a Harbor image. Register `terminal` / `notebook` (and improc/specproc variants) as needed. `marimo` and `vscode` are not in `build-all`.
+3. Leave `base`, `improc`, `specproc`, and `ray-worker` headless. `python` is bake-only, never a Harbor image. Register `terminal` as needed.
 4. Document the published tag for users (`YY.MM`).
 5. Smoke: `make test-canfar-session IMAGE=studio TAG=…`, `IMAGE=improc-studio`, `IMAGE=specproc-studio`, and `make test-canfar-ray TAG=…`.
 6. **Agent verbs:** `make test-canfar-agents TAG=…` (lightweight in-session probe of the full agent verb surface — required after every image push; see below).
@@ -160,8 +139,6 @@ entrypoint, ask the science-platform team for a per-image override that sets
 ```bash
 make build-terminal
 ./scripts/test-local.sh terminal 5000
-make build-notebook
-./scripts/test-local.sh notebook 8888
 ```
 
 ## Post-push verification on CANFAR
@@ -192,9 +169,6 @@ flowchart TD
 TAG=$(date -u +%y.%m)
 make test-canfar-session IMAGE=terminal TAG=$TAG
 make test-canfar-session IMAGE=studio TAG=$TAG
-make test-canfar-session IMAGE=vscode TAG=$TAG
-make test-canfar-session IMAGE=marimo TAG=$TAG
-make test-canfar-session IMAGE=notebook TAG=$TAG
 make test-canfar-session IMAGE=openresearch TAG=$TAG
 make test-canfar-session IMAGE=openscience TAG=$TAG
 ```
@@ -204,7 +178,7 @@ make test-canfar-session IMAGE=openscience TAG=$TAG
 
 **OpenScience notes:** Built from the latest commit of `synthetic-sciences/openscience` (default branch) with `patches/openscience/*.patch`, so the web workspace works under the session path; re-check the patch applies when a build fails on `git apply`. The science venv (`config/science-py.txt`) adds the astropy-affiliated reduction, planning, cube, extinction and sampling packages. The wrapper points OpenScience's managed kernel environment (`<data>/conda/envs/python`) at that venv, with the micromamba binary it pins, so kernels get the astronomy stack instead of a ~2 GB conda download on `/arc`; packages the agent installs go to a per-project directory under the data dir. An environment a user already downloaded is left in place (delete `~/.openscience/conda` to switch), and `MICROMAMBA_*` in the Dockerfile must follow OpenScience's pin on bumps. Startup runs `canfar lab agent setup openscience` (astroai MCP with CADC/VO tools, CANFAR instructions, astronomy skills under the `astronomy` category, an `astronomy` specialist agent, `/find-data`, `/save-results`, `/scale-out` and `/astro-check` commands, approval gates for cluster/job tools, sandbox off because the image has no bubblewrap). Agent and command files the user edits are kept on later setups. Setting `ASTROAI_LLM_BASE_URL` and `ASTROAI_LLM_MODELS` (comma-separated, optional `ASTROAI_LLM_API_KEY`) in the environment or `~/.canfar/lab/.env` adds an OpenAI-compatible `canfar` provider. Group skills are picked up from a trusted project's `.openscience/skills/`. Startup restarts the server when model keys are saved in the hub. `~/.openscience` is leased to one live session; a second concurrent session uses `$SCRATCH/.openscience`. Session state and logs: `$SCRATCH/.openscience-$USER/`. Like every session image it carries the Ray Jobs client (`config/ray-deps.txt` pin) in `/opt/canfar` for the `job_*` tools, and bakes `RAY_IMAGE_TAG=<TAG>` so `cluster_start` launches `ray-manager`/`ray-worker` at the same tag: build release images with `BUILD_TAG=<tag>` (as for `ray-manager`); a `local` build falls back to `latest`.
 
-**Agent auto-setup:** UI kinds (`openresearch`, `vscode`) default `ASTROAI_LAB_AGENT_SETUP=bg` when unset. **Marimo** stays opt-in for full setup (startup still runs `agent setup marimo` only). Terminal stays opt-in. Failures never block the main UI; see `~/.canfar/lab/agent-setup.log`. Studio restores agents from its Settings tab instead.
+**Agent auto-setup:** The `openresearch` UI defaults `ASTROAI_LAB_AGENT_SETUP=bg` when unset. Terminal stays opt-in. Failures never block the main UI; see `~/.canfar/lab/agent-setup.log`. Studio restores agents from its Settings tab instead.
 
 **Studio notes:** every build installs the newest `@deepseek-ai/dsh` (highest
 semver across npm dist-tags, `scripts/dsh-newest.sh`; `make build-studio`
@@ -271,7 +245,7 @@ Tracked upstream:
 
 While headless is unhealthy:
 
-1. Prefer `make test-canfar-session` for contributed/notebook gates.
+1. Prefer `make test-canfar-session` for contributed gates.
 2. Set `CANFAR_RAY_SKIP_PREFLIGHT=1` to exercise Ray manager UI without the probe.
 3. Keep concurrent contributed/notebook sessions low. Headless kinds are
    **quota-exempt** — a stuck Pending headless job is the Skaha scheduling
