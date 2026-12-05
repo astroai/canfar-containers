@@ -49,7 +49,7 @@ fi
 # CANFAR persistent storage: use /arc/home/$USER (or $HOME when already set there),
 # not the /arc mount root. Team data lives under /arc/projects/<group>/ (POSIX ACL).
 _canfar_home="/arc/home/${_session_user}"
-if [[ -d "${_canfar_home}" && -w "${_canfar_home}" ]]; then
+if [[ -n "${_session_user}" && -d "${_canfar_home}" && -w "${_canfar_home}" ]]; then
     export HOME="${_canfar_home}"
 elif [[ -n "${HOME:-}" && -d "${HOME}" && -w "${HOME}" ]]; then
     :

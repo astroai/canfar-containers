@@ -55,10 +55,12 @@ fi
 
 export RAY_MANAGER_MODE="${RAY_MANAGER_MODE:-contributed}"
 export RAY_CLUSTER_ID="${RAY_CLUSTER_ID:-}"
+# Skaha sets skaha_sessionid in every session, headless included
+# (launch-headless.yaml); empty only outside Skaha (local tests).
+_sid="${skaha_sessionid:-${SKAHA_SESSIONID:-}}"
 if [[ -z "${RAY_CLUSTER_ID}" ]]; then
     # No cluster config: bind state to this manager session so /arc/home does
     # not reuse another pod's leftovers.
-    _sid="${skaha_sessionid:-${SKAHA_SESSIONID:-}}"
     if [[ -n "${_sid}" ]]; then
         export RAY_CLUSTER_ID="mgr-${_sid}"
     else
@@ -115,7 +117,7 @@ touch "${RAY_MANAGER_HEARTBEAT_PATH}"
 # Where clients find this head (headless managers have no connect URL).
 head_tmp="${state_dir}/head.json.tmp"
 printf '{"session_id": "%s", "ip": "%s", "port": %s, "dashboard_port": %s, "manager_port": 5000, "mode": "%s", "started": %s}\n' \
-    "${skaha_sessionid:-}" "${RAY_NODE_IP_ADDRESS}" "${RAY_HEAD_PORT}" "${RAY_DASHBOARD_PORT}" \
+    "${_sid}" "${RAY_NODE_IP_ADDRESS}" "${RAY_HEAD_PORT}" "${RAY_DASHBOARD_PORT}" \
     "${RAY_MANAGER_MODE}" "$(date +%s)" > "${head_tmp}" && mv "${head_tmp}" "${state_dir}/head.json"
 
 astroai_boot_log "ray-manager:cluster=${RAY_CLUSTER_ID} jobs=${CANFAR_RAY_JOBS_ADDRESS}"
