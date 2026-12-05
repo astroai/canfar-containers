@@ -259,3 +259,17 @@ def test_status_reports_why_nodes_are_unknown(
     assert body["ray_nodes_error"] == "dashboard refused the Ray token"
     monkeypatch.setattr(manager_app, "_ray_nodes_error", lambda: None)
     assert client.get("/api/v1/status", headers=headers).json()["ray_nodes_error"] is None
+
+
+def test_headless_manager_has_no_ingress_prefix(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skaha sets skaha_sessionid in headless sessions too; the pod IP serves /."""
+    monkeypatch.setenv("skaha_sessionid", "abc123")
+    monkeypatch.setenv("RAY_MANAGER_MODE", "contributed")
+    assert ui.public_path("/dashboard/") == "/session/contrib/abc123/dashboard/"
+    monkeypatch.setenv("RAY_MANAGER_MODE", "headless")
+    assert ui.public_prefix() == "" and ui.public_path("/dashboard/") == "/dashboard/"
+    resp = client.post("/login", data={"token": TOKEN}, follow_redirects=False)
+    assert resp.status_code == 303 and resp.headers["location"] == "/"
+    assert "Path=/;" in resp.headers["set-cookie"] or resp.headers["set-cookie"].endswith("Path=/")

@@ -18,7 +18,13 @@ def public_prefix() -> str:
     Absolute links like ``/dashboard/`` therefore escape the session and hit
     ``https://workloads.canfar.net/dashboard/``. Prefix public URLs when the
     session id is present.
+
+    A headless manager has a session id too but no ingress: clients reach it
+    on the pod IP at ``/``, so it gets no prefix (else its links, redirects
+    and sign-in cookie path point under ``/session/contrib/`` and break).
     """
+    if (os.environ.get("RAY_MANAGER_MODE") or "").strip().lower() == "headless":
+        return ""
     session_id = (os.environ.get("skaha_sessionid") or "").strip()
     if not session_id:
         return ""
