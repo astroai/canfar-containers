@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,9 +127,52 @@ def test_websocket_splice() -> None:
         front.shutdown()
 
 
+class _SseHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args) -> None:
+        pass
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for i in range(2):
+            data = f"data: ev{i}\n\n".encode()
+            self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
+            self.wfile.flush()
+            time.sleep(2)
+        self.wfile.write(b"0\r\n\r\n")
+
+
+def test_event_stream_not_buffered() -> None:
+    """An event reaches the browser when sent, not when 8 KiB or the end arrive."""
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _SseHandler)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    proxy.BACKEND_HOST = "127.0.0.1"
+    proxy.BACKEND_PORT = backend.server_address[1]
+    front = ThreadingHTTPServer(("127.0.0.1", 0), proxy.ProxyHandler)
+    threading.Thread(target=front.serve_forever, daemon=True).start()
+    try:
+        client = socket.create_connection(("127.0.0.1", front.server_address[1]), timeout=10)
+        client.sendall(b"GET /events HTTP/1.1\r\nHost: x\r\nAccept: text/event-stream\r\n\r\n")
+        start, buf = time.monotonic(), b""
+        while b"ev0" not in buf:
+            chunk = client.recv(4096)
+            assert chunk, "stream closed before the first event"
+            buf += chunk
+        assert time.monotonic() - start < 1.5, "first event held back by the proxy"
+        client.close()
+    finally:
+        front.shutdown()
+        backend.shutdown()
+
+
 if __name__ == "__main__":
     test_rewrite_html_only()
     test_is_websocket_request()
     test_http_proxy_rewrites_html()
     test_websocket_splice()
+    test_event_stream_not_buffered()
     print("ok")

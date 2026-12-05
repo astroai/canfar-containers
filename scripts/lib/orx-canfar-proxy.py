@@ -329,7 +329,8 @@ def _forward(
     if streaming:
         try:
             while True:
-                chunk = upstream.read(8192)
+                # read1: return what has arrived; read(n) waits for n bytes and stalls events.
+                chunk = upstream.read1(8192)
                 if not chunk:
                     break
                 handler.wfile.write(chunk)
