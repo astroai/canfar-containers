@@ -272,6 +272,19 @@ test-local: ## verify session images (parallel; ray-worker: make test-ray)
 	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) failed." >&2; exit 1; fi
 	./scripts/test-work-overlay.sh
 	./scripts/test-status-arc-project.sh
+	$(MAKE) test-listeners
+
+# Contributed UI images: only the :5000 front listens beyond loopback (the
+# tabs are opened first so tools that start on first use are running).
+STUDIO_TABS := /terminal/ /jupyter/lab /marimo/ /vscode/ /lab/
+.PHONY: test-listeners
+test-listeners: ## contributed images: nothing but :5000 listens beyond loopback
+	@fails=0; \
+	for img in studio terminal openscience openresearch; do \
+		tabs=""; [[ "$$img" == studio ]] && tabs="$(STUDIO_TABS)"; \
+		TAG=$(BUILD_TAG) ./scripts/test-listeners-local.sh "$$img" $$tabs || fails=$$((fails + 1)); \
+	done; \
+	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) listen beyond loopback." >&2; exit 1; fi
 
 # Runs the default images — DEFAULT_IMAGES is the canonical list (pass it so
 # adding/removing an image stays single-sourced). For a single-image dev run
