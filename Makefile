@@ -245,19 +245,36 @@ push-latest-tags: ## point :latest at existing :$(TAG) digests in Harbor
 	done
 
 .PHONY: release-push release-push-ray release-push-improc release-push-specproc
-release-push: ## bake+push the public release group to Harbor as :$(TAG) and :latest
+# Releases ship canfar-lab from PyPI or a released wheel. A dev/rc wheel left
+# in CANFAR_LAB_DIST would end up in base and every image built on it:
+# refuse it unless ALLOW_DEV_CANFAR_LAB=1.
+.PHONY: check-release-lab
+check-release-lab:
+	@shopt -s nullglob; bad=(); \
+	for w in $(if $(CANFAR_LAB_DIST),$(CANFAR_LAB_DIST)/canfar_lab-*.whl); do \
+		v="$${w##*/canfar_lab-}"; v="$${v%%-*}"; \
+		[[ "$$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] || bad+=("$$w"); \
+	done; \
+	if (( $${#bad[@]} )) && [[ "$(ALLOW_DEV_CANFAR_LAB)" != 1 ]]; then \
+		echo "error: pre-release canfar-lab wheel(s) in CANFAR_LAB_DIST=$(CANFAR_LAB_DIST):" >&2; \
+		printf '  %s\n' "$${bad[@]}" >&2; \
+		echo "Build with CANFAR_LAB_DIST= (PyPI), or set ALLOW_DEV_CANFAR_LAB=1 for a test tag." >&2; \
+		exit 1; \
+	fi
+
+release-push: check-release-lab ## bake+push the public release group to Harbor as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) release
 	@$(MAKE) push-latest-tags IMAGES="$(SESSION_IMAGES)" TAG=$(TAG)
 
-release-push-ray: ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
+release-push-ray: check-release-lab ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) ray-manager ray-worker
 	@$(MAKE) push-latest-tags IMAGES="$(RAY_IMAGES)" TAG=$(TAG)
 
-release-push-improc: ## bake+push improc family as :$(TAG) and :latest
+release-push-improc: check-release-lab ## bake+push improc family as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(IMPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(IMPROC_IMAGES)" TAG=$(TAG)
 
-release-push-specproc: ## bake+push specproc family as :$(TAG) and :latest
+release-push-specproc: check-release-lab ## bake+push specproc family as :$(TAG) and :latest
 	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(SPECPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(SPECPROC_IMAGES)" TAG=$(TAG)
 
