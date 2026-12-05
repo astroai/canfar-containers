@@ -257,6 +257,8 @@ def _ray_status() -> dict[str, Any]:
     jobs = (os.environ.get("CANFAR_RAY_JOBS_ADDRESS") or "").strip().rstrip("/")
     if not jobs and connect:
         jobs = wire.jobs_url_from_connect(connect).rstrip("/")
+    if not jobs:
+        jobs = _headless_jobs(wire)
 
     orx = (
         _orx_wire_state(wire)
@@ -525,6 +527,15 @@ def _keys_change(name: str, value: str | None) -> tuple[int, dict[str, Any]]:
     return 400, {"ok": False, "key": name, "error": message[:300]}
 
 
+def _headless_jobs(wire: ModuleType) -> str:
+    """Head pod IP Jobs URL of a live headless manager (head.json), or ""."""
+    try:
+        jobs = wire.headless_jobs_address()
+    except Exception:  # noqa: BLE001 — older wire helper
+        return ""
+    return jobs.rstrip("/") if isinstance(jobs, str) else ""
+
+
 def _create_manager_if_needed(wire: ModuleType) -> tuple[bool, str, list[str]]:
     """Idempotent ray-manager session create. Returns (ok, detail, steps)."""
     steps: list[str] = []
@@ -663,26 +674,15 @@ def _compute_ensure() -> dict[str, Any]:
         _ensure_note(name)
 
     steps: list[str] = []
-    _write_autoscaling_env()
-    _step("autoscaling-env")
-    ok, detail, created = _create_manager_if_needed(wire)
-    for name in created:
-        if name not in steps:
-            _step(name)
-    if not ok:
-        return {
-            "ok": False,
-            "summary": "could not create ray-manager",
-            "user_message": detail,
-            "error": detail,
-            "steps": steps,
-        }
-
     jobs = ""
     workers: dict[str, Any] = {}
     connect = ""
+    detail = ""
     lab_prog = _lab_bin()
     if os.access(lab_prog, os.X_OK) or shutil.which(lab_prog):
+        # canfar-lab owns the manager: it writes the cluster config, creates
+        # (or reuses) the manager in the cluster's mode (headless by default:
+        # no session URL; the Jobs URL is the head pod IP) and waits for it.
         ensure_rc, ensure_out, ensure_err = _run_cmd(
             [
                 lab_prog,
@@ -698,22 +698,45 @@ def _compute_ensure() -> dict[str, Any]:
         payload = _parse_json_stdout(ensure_out) if ensure_rc == 0 else None
         if isinstance(payload, dict):
             jobs = str(payload.get("jobs_address") or "").rstrip("/")
-            connect = str(payload.get("manager_url") or payload.get("connect_url") or "")
+            manager = str(payload.get("manager_url") or payload.get("connect_url") or "")
+            # A headless manager's URL is http://<pod IP>:5000: not a page to open.
+            connect = manager if manager.startswith("https://") else ""
             workers = {
                 "joined_workers": payload.get("joined_workers"),
                 "cluster_phase": payload.get("cluster_phase"),
+                "mode": payload.get("mode"),
             }
         elif ensure_rc != 0:
             return {
                 "ok": False,
-                "summary": "manager present but cluster start failed",
+                "summary": "cluster start failed",
                 "user_message": (
                     f"canfar-lab cluster start failed: {(ensure_err or ensure_out or 'unknown')[:600]}"
                 ),
                 "error": (ensure_err or ensure_out or "")[:800],
                 "steps": steps,
             }
+    else:
+        # No canfar-lab CLI (old image): legacy contributed manager + env file.
+        _write_autoscaling_env()
+        _step("autoscaling-env")
+        ok, detail, created = _create_manager_if_needed(wire)
+        for name in created:
+            if name not in steps:
+                _step(name)
+        if not ok:
+            return {
+                "ok": False,
+                "summary": "could not create ray-manager",
+                "user_message": detail,
+                "error": detail,
+                "steps": steps,
+            }
 
+    if not jobs:
+        jobs = _headless_jobs(wire)
+        if jobs:
+            _step("discover-headless")
     if not jobs:
         managers = wire.find_manager_sessions()
         running = [
@@ -749,12 +772,14 @@ def _compute_ensure() -> dict[str, Any]:
             msg += " OpenResearch is wired — go back and run."
         elif connect:
             msg += f" Manager: {connect}"
+        if jobs.startswith("http://"):
+            msg += f" Jobs URL (headless head): {jobs}"
         if "manager-exists" in steps:
             msg += " Stop the manager and click again if jobs do not add workers."
     elif jobs:
         msg = f"Jobs URL: {jobs} (wire skipped for this session kind)."
     else:
-        msg = detail + " — waiting for manager connect URL; click again when Running."
+        msg = (detail or "Manager starting") + " — no Jobs URL yet; click again when it is Running."
 
     return {
         "ok": ready or bool(jobs),
