@@ -160,7 +160,8 @@ clear_sticky_autoscaler_env() {
         return 0
     fi
     local env_path="/arc/home/${user}/.config/canfar/lab/ray-manager.env"
-    local bootstrap_name="${TEST_PREFIX}-asoff-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    local bootstrap_name
+    bootstrap_name="${TEST_PREFIX}-asoff-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
     RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     echo "Clearing leftover ${env_path} (autoscaler off for this run)..."
@@ -297,7 +298,8 @@ bootstrap_canfar_registry_on_arc() {
         return 1
     fi
 
-    local bootstrap_name="${TEST_PREFIX}-regcfg-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
+    local bootstrap_name
+    bootstrap_name="${TEST_PREFIX}-regcfg-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
     RUN_NAMES+=("${bootstrap_name}")
     local base_image="${REGISTRY}/${OWNER}/base:${TAG}"
     local registry_url="${CANFAR_REGISTRY__URL:-https://${REGISTRY}}"
@@ -676,7 +678,7 @@ run_headless() {
         || { echo "Could not create ${arc_dir}." >&2; return 1; }
     DRIVER_ARC_DIR="${arc_dir}"
     for src in lib/canfar-ray-headless-check.sh lib/studio-canfar-proxy.py lib/session_title.py \
-               lib/ray_head.py ../config/studio-tabs.json; do
+               lib/ray_head.py lib/canfar_owner_gate.py ../config/studio-tabs.json; do
         "${VCP}" --cert "${CERT}" "${here}/${src}" "${arc_dir}/${src##*/}" >/dev/null \
             || { echo "Could not copy ${src} to /arc." >&2; return 1; }
         DRIVER_FILES+=("${src##*/}")

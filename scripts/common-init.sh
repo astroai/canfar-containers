@@ -4,6 +4,10 @@
 if [[ -f /opt/astroai/lib/astroai-env-common.sh ]]; then
     # shellcheck disable=SC1091
     source /opt/astroai/lib/astroai-env-common.sh
+elif [[ -f "${BASH_SOURCE[0]%/*}/lib/astroai-env-common.sh" ]]; then
+    # Repo checkout (host tests: scripts/lib/test_session_shell.sh).
+    # shellcheck disable=SC1091
+    source "${BASH_SOURCE[0]%/*}/lib/astroai-env-common.sh"
 fi
 if ! declare -F astroai_boot_log >/dev/null 2>&1; then
     # Last resort when env-common is missing from the image.
@@ -14,6 +18,7 @@ fi
 trap 'astroai_boot_log "common-init:ERR line=${LINENO} rc=$? cmd=${BASH_COMMAND}"' ERR
 
 astroai_boot_log "common-init:start"
+declare -F astroai_ensure_user >/dev/null 2>&1 && astroai_ensure_user
 
 if [[ -f /etc/profile.d/astroai.sh ]]; then
     # shellcheck disable=SC1091
@@ -79,18 +84,20 @@ if astroai_scratch_available; then
 fi
 _src_root="$(astroai_src_dir)"
 git config --global --add safe.directory "${_src_root}" 2>/dev/null || true
-mkdir -p "${_src_root}"
-cd "${_src_root}"
+mkdir -p "${_src_root}" 2>/dev/null || true
+cd "${_src_root}" 2>/dev/null || cd "${HOME}" 2>/dev/null || cd /tmp
 astroai_boot_log "common-init:work=${PWD}"
 
 # Track session start time for canfar-lab status; reset per-session auto-archive markers
+# Best effort: a full /arc quota or read-only home must not end the session (bash -e).
 _state="${CANFAR_LAB_CONFIG_DIR:-${HOME}/.canfar/lab}"
-mkdir -p "${_state}"
-date -u +%s > "${_state}/session-started"
-rm -f "${_state}/auto-archived" "${_state}"/auto-archived-*
+mkdir -p "${_state}" 2>/dev/null || true
+{ date -u +%s > "${_state}/session-started"; } 2>/dev/null \
+    || astroai_boot_log "common-init:WARN cannot write ${_state}/session-started"
+rm -f "${_state}/auto-archived" "${_state}"/auto-archived-* 2>/dev/null || true
 
 if [[ ! -f "${_state}/welcomed" ]]; then
-    touch "${_state}/welcomed"
+    touch "${_state}/welcomed" 2>/dev/null || true
     if [[ -t 1 ]]; then
         cat <<'WELCOME'
 
@@ -115,14 +122,14 @@ fi
 # Startup scripts exec(3) into ghostty-web/jupyter/etc. Drop the profile guard so login
 # children (bash -l in terminal tmux) re-source profile after /etc/profile.
 
-# Notebook-safe caches even when platform overrides Jupyter CMD.
+# Scratch-safe caches (TMPDIR, pip/uv) for every session kind.
 if command -v canfar-lab >/dev/null 2>&1; then
   astroai_boot_log "common-init:env export"
   eval "$(canfar-lab env export 2>/dev/null)" || true
   _astroai_ensure_tmpdir
   astroai_boot_log "common-init:env export done"
-  if [[ "${ASTROAI_SESSION_KIND:-}" == "notebook" || "${ASTROAI_LAB_ENSURE_KERNEL:-}" == "1" ]]; then
-    # Scratch-safe default kernel — notebook sessions only (slow pip install).
+  if [[ "${ASTROAI_LAB_ENSURE_KERNEL:-}" == "1" ]]; then
+    # Scratch-safe default kernel, on request only (slow pip install).
     canfar-lab kernel ensure --name astroai >/dev/null 2>&1 || true
   fi
   # Agent configs (MCP, rules, tools). Skills via npx skills — not AstroAI.
@@ -134,9 +141,8 @@ if command -v canfar-lab >/dev/null 2>&1; then
   _agent_setup="${ASTROAI_LAB_AGENT_SETUP:-}"
   if [[ -z "${_agent_setup}" ]]; then
     case "${ASTROAI_SESSION_KIND:-}" in
-      # marimo runs its own `agent setup marimo` in startup — avoid lock race.
       # studio: its Settings tab restores agents itself (canfar lab web --restore).
-      openresearch|vscode) _agent_setup="bg" ;;
+      openresearch) _agent_setup="bg" ;;
       *) _agent_setup=0 ;;
     esac
   fi
@@ -145,7 +151,7 @@ if command -v canfar-lab >/dev/null 2>&1; then
   # Scratch is per-session. Restore durable ~/.dsh before Studio/dsh boot, but
   # do not block Connect on multi-hundred-MB force-relocates (those run async).
   if command -v canfar-lab >/dev/null 2>&1; then
-    mkdir -p "${_agent_state}"
+    mkdir -p "${_agent_state}" 2>/dev/null || true
     {
       echo "---- $(date -u +%Y-%m-%dT%H:%M:%SZ) agent layout --boot ----"
       canfar-lab --yes agent layout --boot

@@ -177,7 +177,11 @@ RUN curl -fsSL -o /tmp/glow.tar.gz \
     && mdcat --version \
     && ov --version
 
-ENV LANG=en_US.UTF-8 \
+# /opt/canfar/bin last: headless jobs (no profile) find the CADC clients and
+# canfar-lab while python3 stays the system interpreter. Shells and session
+# startups put /opt/canfar/bin:/opt/astroai/bin first (astroai-profile.sh).
+ENV PATH="${PATH}:/opt/canfar/bin" \
+    LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8 \
     TERM=xterm-256color \
     SHELL=/bin/bash \
@@ -252,8 +256,9 @@ RUN --mount=from=canfar-lab-dist,target=/tmp/canfar-lab-dist \
     && bash /opt/astroai/lib/install-ray-lab.sh --wheel-only /opt/canfar \
         /opt/astroai/lib/ray-lab.txt /tmp/canfar-lab-dist
 
-COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh scripts/lib/skaha-proxy.sh \
-     scripts/lib/session_title.py scripts/lib/ray_head.py scripts/astroai-whats-new.sh /opt/astroai/lib/
+COPY scripts/lib/astroai-env-common.sh scripts/lib/astroai-ui.sh \
+     scripts/lib/session_title.py scripts/lib/ray_head.py scripts/lib/canfar_owner_gate.py \
+     scripts/astroai-whats-new.sh /opt/astroai/lib/
 COPY scripts/canfar-verify.sh scripts/canfar-verify-agents.sh scripts/bootstrap-canfar-registry.sh scripts/bootstrap-ray-manager-env.sh scripts/upgrade-cadc-tools.sh scripts/peek /opt/astroai/bin/
 RUN chmod a+rx /opt/astroai/bin/* /opt/astroai/lib/* \
     && ln -sf /opt/astroai/bin/peek /usr/local/bin/peek \

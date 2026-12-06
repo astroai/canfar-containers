@@ -7,7 +7,6 @@
 #
 # Usage:
 #   ./scripts/test-local.sh terminal [port]
-#   ./scripts/test-local.sh notebook [port]   # defaults to 8888
 #   ./scripts/test-local.sh terminal --verify-only   # PATH/CADC checks only (no server)
 
 IMAGE="${1:-terminal}"
@@ -51,20 +50,13 @@ run_docker() {
         "$@"
 }
 
-if [[ "${IMAGE}" == "notebook" ]]; then
-    PORT="${PORT:-8888}"
-    CONTAINER_PORT=8888
-    EXTRA_ENV=(-e "JUPYTER_TOKEN=${SESSION_ID}")
-    RUN_CMD=(/skaha/startup.sh "${SESSION_ID}")
-    ACCESS_URL="http://127.0.0.1:${PORT}/session/notebook/${SESSION_ID}/"
-else
-    PORT="${PORT:-5000}"
-    CONTAINER_PORT=5000
-    EXTRA_ENV=(-e "skaha_sessionid=${SESSION_ID}")
-    RUN_CMD=(/skaha/startup.sh)
-    # Contributed ingress strips /session/contrib/<id>; container serves at /
-    ACCESS_URL="http://127.0.0.1:${PORT}/"
-fi
+PORT="${PORT:-5000}"
+CONTAINER_PORT=5000
+# The owner gate wants a CANFAR login cookie; off for a browser on localhost.
+EXTRA_ENV=(-e "skaha_sessionid=${SESSION_ID}" -e CANFAR_OWNER_GATE=off)
+RUN_CMD=(/skaha/startup.sh)
+# Contributed ingress strips /session/contrib/<id>; container serves at /
+ACCESS_URL="http://127.0.0.1:${PORT}/"
 
 if [[ "${VERIFY_ONLY}" -eq 1 ]]; then
     echo "Verifying ${FULL_IMAGE} (quick smoke: PATH + CADC CLIs + tools)"

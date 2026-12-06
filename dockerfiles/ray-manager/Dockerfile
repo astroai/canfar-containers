@@ -14,6 +14,7 @@ ARG TAG=local
 
 LABEL io.canfar.skaha.session.type="contributed"
 LABEL org.opencontainers.image.title="AstroAI Ray Manager" \
+      org.opencontainers.image.description="Ray head and cluster manager for CANFAR (headless by default)" \
       org.opencontainers.image.version="${TAG}"
 
 ENV RAY_IMAGE_TAG=${TAG}

@@ -43,7 +43,7 @@ docker run -d --name ${UI_NAME} \
     --network "${NETWORK}" --shm-size=1g \
     -u "$(id -u):$(id -g)" \
     -e HOME=/arc/home/testuser -e USER=testuser \
-    -e RAY_CLUSTER_ID=ui-test -e RAY_VERSION_EXPECTED="${RAY_VERSION_EXPECTED}" \
+    -e RAY_CLUSTER_ID=uitest -e RAY_VERSION_EXPECTED="${RAY_VERSION_EXPECTED}" \
     -v "${FAKE_ARC}:/arc" -v "${FAKE_SCRATCH}:/scratch" \
     "${MGR}" >/dev/null
 

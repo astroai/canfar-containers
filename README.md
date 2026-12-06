@@ -10,7 +10,7 @@ Licensed under [BSD-2-Clause](LICENSE).
 flowchart TB
   subgraph astroai [AstroAI]
     Imgs["Harbor: images.canfar.net/astroai/*"]
-    Lab["astroai workbench CLI"]
+    Lab["canfar lab CLI"]
   end
   subgraph canfar [CANFAR]
     Portal[Science Portal]
@@ -43,13 +43,10 @@ flowchart TB
 | `openscience` | OpenScience research workspace | Contributed |
 | `openresearch` | OpenResearch (`orx`) autoresearch dashboard | Contributed |
 | `ray-worker` | Ray worker CPU or GPU (manager-launched) | Headless |
-| `ray-manager` | Ray head + control panel + Dashboard ([RAY.md](docs/RAY.md)) | Contributed |
+| `ray-manager` | Ray head + Dashboard; `canfar lab cluster start` runs it headless ([RAY.md](docs/RAY.md)) | Headless (default) or Contributed |
 | `studio` | CANFAR Studio: chat agent, Terminal, JupyterLab, marimo, VS Code — [STUDIO.md](docs/STUDIO.md) | Contributed |
 | `improc-studio` / `specproc-studio` | Same studio; science venv is default Python | Contributed |
 | `terminal` | Ghostty web terminal on base | Contributed |
-
-Not in `make build-all` (still buildable; Studio covers them): `marimo`, `vscode`,
-`notebook`, `improc-terminal`, `improc-notebook`, `specproc-terminal`, `specproc-notebook`.
 
 ## Documentation
 
@@ -60,6 +57,7 @@ Not in `make build-all` (still buildable; Studio covers them): `marimo`, `vscode
 | [docs/RAY.md](docs/RAY.md) | Ray clusters — manager + workers |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | Developers — clone, build, test, PRs |
 | [docs/OPERATORS.md](docs/OPERATORS.md) | Maintainers — push, register, smoke tests |
+| [docs/SECURITY.md](docs/SECURITY.md) | Who can open a session: the owner gate and its limits |
 
 In-session: `canfar lab --help` · `less /opt/astroai/USAGE.md`
 
@@ -98,7 +96,7 @@ Each push also publishes `:latest` (same digest as `TAG`).
 dockerfiles/   python (untagged bake parent) → base → sessions | improc | specproc; base → ray-worker | ray-manager
 ray/           manager FastAPI app + worker helpers
 scripts/       startup-*.sh, test-*.sh, profile
-config/        canfar-lab.txt, ray-deps.txt, improc-py.txt, specproc-py.txt, notebooks (synced from lab)
+config/        canfar-lab.txt, ray-deps.txt, improc-py.txt, specproc-py.txt
 docs/          USAGE, RAY, OPERATORS, CONTRIBUTING, STUDIO
 examples/      improc + Ray smokes
 ```
@@ -106,10 +104,10 @@ examples/      improc + Ray smokes
 ## Design
 
 - **Same images for CPU and GPU** — choose the node in the portal; CUDA/ML stacks via pixi/uv in the project.
-- **Bake graph:** untagged `python` stage → fat `base` → `studio` / `terminal`, `openscience`, `openresearch`, `improc` → `improc-studio`, `specproc` → `specproc-studio`, `ray-manager` and `ray-worker` (a thin layer; both run Ray from base's `/opt/canfar`). `marimo`, `vscode`, `notebook` and the science terminal/notebook variants are outside `build-all`. Python deps float at build from `config/*.txt` (latest PyPI `canfar-lab`; Studio images take a wheel from `../canfar-lab/dist` when there is one).
+- **Bake graph:** untagged `python` stage → fat `base` → `studio` / `terminal`, `openscience`, `openresearch`, `improc` → `improc-studio`, `specproc` → `specproc-studio`, `ray-manager` and `ray-worker` (a thin layer; both run Ray from base's `/opt/canfar`). Python deps float at build from `config/*.txt` (newest PyPI `canfar-lab`, at least 0.10.0; `base`, and so every image, takes a wheel from `../canfar-lab/dist` when there is one — `CANFAR_LAB_DIST=` forces PyPI). uv, pixi and micromamba are pinned in `dockerfiles/python`.
 - **One Python:** `PYTHON_VERSION` (default `3.13`) is shared by `base`, `ray-worker`, `ray-manager`, `improc`, and `specproc`. uv is forbidden from downloading a second interpreter (`UV_PYTHON_DOWNLOADS=never`); science/Ray venvs use `uv venv --python python3` and `assert-image-python`.
 - **Fast session disks:** `WORK` is `$SCRATCH/src` when `/srcdir` is the container overlay (OOM-fragile) and `/scratch` is a volume; `SCRATCH` (`/scratch`) holds data and caches. Both are session-private. `/arc/home` and `/arc/projects` are shared across sessions. Persist with `canfar lab save` / `git push`.
-- **Skaha types:** Contributed listen on **5000**; Notebook on **8888**.
+- **Skaha types:** Contributed listen on **5000**.
 - **Auth at the edge:** Session UIs trust CANFAR TLS + portal login. Use these images only behind an authenticating reverse proxy.
 
 Heavy site software: [CVMFS on CANFAR](https://github.com/opencadc/canfar/blob/main/docs/platform/cvmfs.md).

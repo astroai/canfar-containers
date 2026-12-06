@@ -50,26 +50,23 @@ git checkout -b my-change
 | Session startup | `scripts/common-init.sh`, `scripts/startup-*.sh` | Yes |
 | System packages | `dockerfiles/base/Dockerfile` | Yes — `base`+ |
 | Python / uv / pixi foundation | `dockerfiles/python/Dockerfile` (untagged bake parent, not a Harbor image; `PYTHON_VERSION` shared by base/ray/improc/specproc) | Full stack |
-| Jupyter config | `config/jupyter_server_config.py` | `notebook` |
-| Marimo starter notebook | **Edit in** [canfar-lab](https://github.com/astroai/canfar-lab) `src/canfar_lab/data/notebooks/starter.py`, then `make sync-marimo-starter` | `marimo` |
-| Jupyter / Ray starters | **Edit in** lab `data/notebooks/`, then `make sync-notebook-starters` | `notebook` |
+| Jupyter config | `config/jupyter_server_config.py`, `config/jupyter_lab_config.py` | `studio` |
 | CADC client list | `config/cadc-tools.txt` | `base`+ |
 | First-shell what's new | `config/whats-new.txt` (bump the `# id:` line) | `base`+ |
-| **`canfar lab` CLI** (`canfar-lab`) | `config/canfar-lab.txt` (unpinned; latest PyPI at image build) | `base`+ |
+| **`canfar lab` CLI** (`canfar-lab`) | `config/canfar-lab.txt` (floor `>=0.10.0`; newest PyPI release at image build) | `base`+ |
 | Ray | `config/ray-deps.txt` (exact `ray[default]==` pin for manager+worker ABI), `dockerfiles/ray-*`, `ray/`, `scripts/*ray*` | `make build-ray` |
 | Bake graph, tags | `docker-bake.hcl`, `Makefile` | Depends |
 
 Interactive `base` keeps compilers and session tools (scientists compile in
-terminal/vscode). CUDA and heavy science stacks still belong in user pixi/uv
+terminal/VS Code). CUDA and heavy science stacks still belong in user pixi/uv
 projects. `ray-worker` is a thin layer on `base` (Ray runs from `/opt/canfar`) — see [RAY.md](RAY.md).
 
 ## Local build and test
 
 ```bash
-make build-studio          # or build/<name>; also build-marimo, …
+make build-studio          # or build/<name>; also build-terminal, …
 make build-all
 ./scripts/test-local.sh studio 5000
-./scripts/test-local.sh notebook 8888
 ```
 
 After profile or base changes:
@@ -84,12 +81,14 @@ uv run python -c "print('ok')"
 
 ## Python deps (no lockfiles)
 
-`config/canfar-lab.txt`, `config/improc-py.txt`, and `config/specproc-py.txt`
-are unpinned. `config/ray-deps.txt` pins **only** `ray[default]==…` so
-manager and worker share one Ray version (Ray cluster ABI); bump it and
-rebuild both with `make build-ray`. Dockerfiles `ADD` the canfar-lab PyPI
-JSON so a new release rebuilds that layer. Studio images use a local wheel
-from `../canfar-lab/dist` when there is one (`CANFAR_LAB_DIST`).
+`config/improc-py.txt` and `config/specproc-py.txt` are unpinned;
+`config/canfar-lab.txt` only has a floor (`>=0.10.0`) and `config/ray-lab.txt`
+bounds canfar-lab and canfar for the Ray images. `config/ray-deps.txt` pins
+**only** `ray[default]==…` so manager and worker share one Ray version (Ray
+cluster ABI); bump it and rebuild both with `make build-ray`. Dockerfiles `ADD`
+the canfar-lab PyPI JSON so a new release rebuilds that layer. `base` (so every
+image) installs a local wheel from `../canfar-lab/dist` when there is one
+(`CANFAR_LAB_DIST`); `make … CANFAR_LAB_DIST=` builds from PyPI, as releases must.
 
 ```bash
 cd ../canfar-lab && uv run pytest -q
@@ -123,26 +122,6 @@ make test-canfar-ray-gpu TAG=$(date -u +%y.%m)
 Integration tests for the CLI live in
 [canfar-lab](https://github.com/astroai/canfar-lab)
 (`tests/integration/test_cold_start_save_resume.py`).
-
-## Marimo starter sync
-
-Canonical `starter.py` lives in **canfar-lab**
-(`src/canfar_lab/data/notebooks/starter.py`). The copy under
-`config/notebooks/starter.py` is what the marimo image installs — keep them
-identical:
-
-```bash
-# from canfar-containers (sibling checkout of canfar-lab / astroai-lab)
-make sync-marimo-starter
-```
-
-Startup (`scripts/startup-marimo.sh`) seeds that file once into
-`WORK/notebooks`, sources `~/.canfar/lab/.env` / `agent-env.sh`, runs
-`canfar lab agent setup marimo` (OpenRouter into shared `.env` + `~/.marimo.toml`,
-does not overwrite user settings), and opens `starter.py`. Keep
-`canfar_marimo.VOSpaceUI` until vos fsspec lands. Project env activation for
-cloned repos is `canfar_marimo.use_project` / `project_env_controls` in the
-starter.
 
 ---
 

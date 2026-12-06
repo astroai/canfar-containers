@@ -1,21 +1,23 @@
 #!/bin/bash -e
-# Interactive-session smoke on CANFAR (contributed / notebook).
+# Interactive-session smoke on CANFAR (contributed sessions).
 #
-# Use when headless Skaha jobs stay Pending forever — contributed and notebook
-# kinds still schedule. Verifies: create → Running → connectURL HTTP healthy.
+# Use when headless Skaha jobs stay Pending forever — contributed sessions
+# still schedule. Verifies: create → Running → connectURL HTTP healthy.
 #
 # Usage:
 #   ./scripts/test-canfar-session.sh studio 26.08
 #   ./scripts/test-canfar-session.sh improc-studio 26.08
 #   ./scripts/test-canfar-session.sh specproc-studio 26.08
-#   ./scripts/test-canfar-session.sh notebook 26.08
-#   ./scripts/test-canfar-session.sh vscode 26.08
-#   ./scripts/test-canfar-session.sh marimo 26.08
+#   ./scripts/test-canfar-session.sh terminal 26.08
 #
 # Environment:
 #   REGISTRY, OWNER, CANFAR_TEST_TIMEOUT (default 900)
+#   CANFAR_SSO_COOKIE  your CANFAR login (the CADC_SSO cookie value from a logged-in
+#                      browser). Sessions only open for their owner's login
+#                      (docs/SECURITY.md): without it the check stops at the
+#                      owner gate (401 login page, health path 200).
 
-IMAGE="${1:?image name required (studio|improc-studio|specproc-studio|notebook|marimo|vscode|terminal|openresearch|openscience|ray-manager)}"
+IMAGE="${1:?image name required (studio|improc-studio|specproc-studio|terminal|openresearch|openscience|ray-manager)}"
 TAG="${2:-${TAG:-latest}}"
 OWNER="${OWNER:-astroai}"
 REGISTRY="${REGISTRY:-images.canfar.net}"
@@ -36,10 +38,17 @@ SESSION_NAME="astroai-sess-${IMAGE}-${TAG_SAFE}-$(date -u +%Y%m%d%H%M%S)"
 SESSION_ID=""
 FAILURES=0
 
-case "${IMAGE}" in
-    *notebook) KIND=notebook ;;
-    *)         KIND=contributed ;;
-esac
+KIND=contributed
+# Requests to the session carry the owner's CANFAR login when given.
+scurl() {
+    if [[ -n "${CANFAR_SSO_COOKIE:-}" ]]; then
+        curl -sk -b "CADC_SSO=${CANFAR_SSO_COOKIE}" "$@"
+    else
+        curl -sk "$@"
+    fi
+}
+GATED=1
+[[ "${IMAGE}" == "ray-manager" ]] && GATED=0  # token auth of its own
 
 # Ray manager runs Ray head + Dashboard — needs ≥8 GiB (see RAY.md / OPERATORS).
 CPU="${CANFAR_TEST_CPU:-1}"
@@ -234,11 +243,33 @@ if [[ -z "${URL}" ]]; then
 fi
 echo "Connect URL: ${URL}"
 
+if [[ "${GATED}" == 1 && -z "${CANFAR_SSO_COOKIE:-}" ]]; then
+    # No login: the owner gate must answer (health 200, root 401 login page).
+    _gate_body="$(mktemp)"
+    _health="000"
+    _gate_deadline=$((SECONDS + ${SMOKE_HTTP_WAIT:-120}))
+    while (( SECONDS < _gate_deadline )); do
+        _health="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 "${URL%/}/_canfar/healthz" || true)"
+        [[ "${_health}" == 200 ]] && break
+        sleep 5
+    done
+    _root="$(curl -sk -o "${_gate_body}" -w '%{http_code}' --max-time 30 "${URL}" || true)"
+    if [[ "${_health}" == 200 && "${_root}" == 401 ]] && grep -q "Log in to CANFAR" "${_gate_body}"; then
+        echo "Owner gate up: health 200, root 401 without a login."
+        echo "Set CANFAR_SSO_COOKIE to run the tab checks."
+    else
+        echo "Owner gate check failed (health ${_health}, root ${_root})." >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    rm -f "${_gate_body}"
+fi
+
 # Give the app time after Running for health (Ray manager starts Ray head first).
 _http_deadline=$((SECONDS + ${SMOKE_HTTP_WAIT:-120}))
 HTTP_CODE="000"
+[[ "${GATED}" == 1 && -z "${CANFAR_SSO_COOKIE:-}" ]] && _http_deadline=0
 while (( SECONDS < _http_deadline )); do
-    HTTP_CODE="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 "${URL}" || true)"
+    HTTP_CODE="$(scurl -o /dev/null -w '%{http_code}' --max-time 30 "${URL}" || true)"
     case "${HTTP_CODE}" in
         200|301|302|303|307|308) break ;;
     esac
@@ -246,7 +277,11 @@ while (( SECONDS < _http_deadline )); do
 done
 echo "HTTP ${HTTP_CODE} from connect URL"
 
+if [[ "${GATED}" == 1 && -z "${CANFAR_SSO_COOKIE:-}" ]]; then
+    HTTP_CODE=skip
+fi
 case "${HTTP_CODE}" in
+    skip) ;;
     200|301|302|303|307|308)
         echo "Root connect URL healthy (${HTTP_CODE})."
         ;;
@@ -279,7 +314,7 @@ if grep -Eiq \
 fi
 
 # studio: token redirect path must be armed (Skaha Connect omits ?token=).
-if [[ "${IMAGE}" == *studio ]]; then
+if [[ ( "${GATED}" == 0 || -n "${CANFAR_SSO_COOKIE:-}" ) && "${IMAGE}" == *studio ]]; then
     # The supervisor logs the capture a few seconds after the services start.
     for _ in $(seq 1 18); do
         grep -q 'dsh web token captured for Skaha Connect redirect' "${LOGS}" && break
@@ -293,7 +328,7 @@ if [[ "${IMAGE}" == *studio ]]; then
     # Follow one hop: bare Connect URL should 302 to ?token= (proxy), then leave
     # the SPA alone (cookie / further redirects are browser-side).
     if [[ "${HTTP_CODE}" == "302" || "${HTTP_CODE}" == "303" ]]; then
-        loc="$(curl -sk -o /dev/null -w '%{redirect_url}' --max-time 30 "${URL}" || true)"
+        loc="$(scurl -o /dev/null -w '%{redirect_url}' --max-time 30 "${URL}" || true)"
         echo "Studio redirect Location: ${loc}"
         if [[ "${loc}" != *token=* ]]; then
             echo "Studio 302 Location missing token= (got: ${loc})." >&2
@@ -304,15 +339,15 @@ fi
 rm -f "${LOGS}"
 
 # studio: tab strip on the Chat page, Terminal and Settings tabs answer.
-if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == *studio ]]; then
+if [[ ( "${GATED}" == 0 || -n "${CANFAR_SSO_COOKIE:-}" ) && "${FAILURES}" -eq 0 && "${IMAGE}" == *studio ]]; then
     BASE="${URL%/}"
     # Browse like a browser: keep the cookie the ?token= hop sets, and send
     # Sec-Fetch-Dest. A new session's first visit opens the Lab checklist, so
     # load the root twice and check the Chat page from the second load.
     JAR="$(mktemp)"
-    curl -skL -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' -o /dev/null \
+    scurl -L -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' -o /dev/null \
         --max-time 30 "${URL}" || true
-    ROOT_HTML="$(curl -skL -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' \
+    ROOT_HTML="$(scurl -L -c "${JAR}" -b "${JAR}" -H 'Sec-Fetch-Dest: document' \
         --max-time 30 "${URL}" || true)"
     rm -f "${JAR}"
     if ! grep -q 'astroai-tabs-config' <<<"${ROOT_HTML}"; then
@@ -320,7 +355,7 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == *studio ]]; then
         FAILURES=$((FAILURES + 1))
     fi
     for tab in terminal lab; do
-        code="$(curl -skL -o /dev/null -w '%{http_code}' --max-time 30 "${BASE}/${tab}/" || true)"
+        code="$(scurl -L -o /dev/null -w '%{http_code}' --max-time 30 "${BASE}/${tab}/" || true)"
         echo "Studio /${tab}/ HTTP ${code}"
         if [[ "${code}" != "200" ]]; then
             echo "Studio /${tab}/ check failed." >&2
@@ -330,11 +365,11 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == *studio ]]; then
 fi
 
 # openresearch: AstroAI hub at /astroai-agents/ + ghostty at /astroai-terminal/
-if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openresearch" ]]; then
+if [[ ( "${GATED}" == 0 || -n "${CANFAR_SSO_COOKIE:-}" ) && "${FAILURES}" -eq 0 && "${IMAGE}" == "openresearch" ]]; then
     BASE="${URL%/}"
     HUB_HTML="$(mktemp)"
     HUB_JSON="$(mktemp)"
-    hub_code="$(curl -sk -o "${HUB_HTML}" -w '%{http_code}' --max-time 30 "${BASE}/astroai-agents/" || true)"
+    hub_code="$(scurl -o "${HUB_HTML}" -w '%{http_code}' --max-time 30 "${BASE}/astroai-agents/" || true)"
     echo "Hub HTML HTTP ${hub_code}"
     if [[ "${hub_code}" != "200" ]] || ! grep -qi 'AstroAI' "${HUB_HTML}"; then
         echo "AstroAI hub page check failed." >&2
@@ -344,7 +379,7 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openresearch" ]]; then
         echo "AstroAI hub missing Back link." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    ROOT_HTML="$(curl -sk --max-time 20 "${URL}" || true)"
+    ROOT_HTML="$(scurl --max-time 20 "${URL}" || true)"
     if ! grep -q 'astroai-agents-chip' <<<"${ROOT_HTML}"; then
         echo "AstroAI chip missing from root HTML." >&2
         FAILURES=$((FAILURES + 1))
@@ -357,25 +392,25 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openresearch" ]]; then
         echo "Compute chip missing from root HTML." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    term_code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "${BASE}/astroai-terminal/" || true)"
+    term_code="$(scurl -o /dev/null -w '%{http_code}' --max-time 20 "${BASE}/astroai-terminal/" || true)"
     echo "Terminal HTML HTTP ${term_code}"
     if [[ "${term_code}" != "200" ]]; then
         echo "ghostty-web /astroai-terminal/ check failed." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    report_code="$(curl -sk -o "${HUB_JSON}" -w '%{http_code}' --max-time 90 "${BASE}/astroai-agents/api/report" || true)"
+    report_code="$(scurl -o "${HUB_JSON}" -w '%{http_code}' --max-time 90 "${BASE}/astroai-agents/api/report" || true)"
     echo "Hub /api/report HTTP ${report_code}"
     if [[ "${report_code}" != "200" ]] || ! python3 -c "import json; json.load(open('${HUB_JSON}'))" 2>/dev/null; then
         echo "Hub /api/report check failed." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    platform_code="$(curl -sk -o "${HUB_JSON}" -w '%{http_code}' --max-time 60 "${BASE}/astroai-agents/api/platform" || true)"
+    platform_code="$(scurl -o "${HUB_JSON}" -w '%{http_code}' --max-time 60 "${BASE}/astroai-agents/api/platform" || true)"
     echo "Hub /api/platform HTTP ${platform_code}"
     if [[ "${platform_code}" != "200" ]] || ! python3 -c "import json; d=json.load(open('${HUB_JSON}')); assert 'ray' in d and 'canfar' in d" 2>/dev/null; then
         echo "Hub /api/platform check failed." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    addons_code="$(curl -sk -o "${HUB_JSON}" -w '%{http_code}' --max-time 60 "${BASE}/astroai-agents/api/addons?tag=lean" || true)"
+    addons_code="$(scurl -o "${HUB_JSON}" -w '%{http_code}' --max-time 60 "${BASE}/astroai-agents/api/addons?tag=lean" || true)"
     echo "Hub /api/addons HTTP ${addons_code}"
     if [[ "${addons_code}" != "200" ]] || ! python3 -c "import json; d=json.load(open('${HUB_JSON}')); assert 'addons' in d" 2>/dev/null; then
         echo "Hub /api/addons check failed." >&2
@@ -385,11 +420,11 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openresearch" ]]; then
 fi
 
 # openscience: server up behind the proxy, workspace HTML rewritten, hub mounted
-if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openscience" ]]; then
+if [[ ( "${GATED}" == 0 || -n "${CANFAR_SSO_COOKIE:-}" ) && "${FAILURES}" -eq 0 && "${IMAGE}" == "openscience" ]]; then
     BASE="${URL%/}"
     os_up=0
     for _ in $(seq 1 30); do
-        if curl -sk --max-time 10 "${BASE}/__astroai/health" \
+        if scurl --max-time 10 "${BASE}/__astroai/health" \
             | python3 -c "import json,sys; assert json.load(sys.stdin)['openscience']" 2>/dev/null; then
             os_up=1
             break
@@ -401,17 +436,17 @@ if [[ "${FAILURES}" -eq 0 && "${IMAGE}" == "openscience" ]]; then
         echo "OpenScience did not come up behind the proxy." >&2
         FAILURES=$((FAILURES + 1))
     fi
-    ROOT_HTML="$(curl -sk --max-time 20 "${BASE}/" || true)"
+    ROOT_HTML="$(scurl --max-time 20 "${BASE}/" || true)"
     for want in '__astroai/boot.js' 'astroai-agents-chip' 'astroai-compute-chip'; do
         if ! grep -q "${want}" <<<"${ROOT_HTML}"; then
             echo "OpenScience root HTML missing ${want}." >&2
             FAILURES=$((FAILURES + 1))
         fi
     done
-    health_code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "${BASE}/global/health" || true)"
+    health_code="$(scurl -o /dev/null -w '%{http_code}' --max-time 20 "${BASE}/global/health" || true)"
     echo "OpenScience /global/health HTTP ${health_code}"
     [[ "${health_code}" == "200" ]] || FAILURES=$((FAILURES + 1))
-    hub_code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 30 "${BASE}/astroai-agents/" || true)"
+    hub_code="$(scurl -o /dev/null -w '%{http_code}' --max-time 30 "${BASE}/astroai-agents/" || true)"
     echo "Hub HTML HTTP ${hub_code}"
     [[ "${hub_code}" == "200" ]] || FAILURES=$((FAILURES + 1))
 fi

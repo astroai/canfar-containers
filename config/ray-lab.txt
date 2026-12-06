@@ -4,5 +4,5 @@
 # reach a cluster without a rebuild and the autoscaler smoke test
 # (scripts/lib/ray-autoscaler-smoke.py). An unreleased canfar-lab wheel comes in
 # through the canfar-lab-dist build context (make CANFAR_LAB_DIST=...).
-canfar-lab>=0.9.0,<1
+canfar-lab>=0.10.0,<1
 canfar>=1.6,<2

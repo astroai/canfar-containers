@@ -281,4 +281,3 @@ scripts/test-ray-*.sh              Local tests; scripts/test-canfar-ray.sh live
 - [USAGE.md](USAGE.md) — general sessions
 - [OPERATORS.md](OPERATORS.md) — publish and platform notes
 - [canfar-lab](https://github.com/astroai/canfar-lab) — `canfar lab cluster` and `canfar lab run`
-- Starter notebook in-image: `/opt/astroai/notebooks/ray_train.ipynb`

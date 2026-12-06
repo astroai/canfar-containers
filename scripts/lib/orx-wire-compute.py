@@ -122,7 +122,16 @@ def _session_connect_url(row: dict[str, Any]) -> str:
     return url
 
 
+_MANAGER_NAMES = frozenset({"raymgr", "orx-ray-stg", "ray-manager", "astroai-compute"})
+
+
 def find_manager_sessions(sessions: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Running/Pending ray-manager sessions, as canfar-lab's ``find_manager``.
+
+    A row that carries an image must run a ray-manager image: a Studio
+    session that merely shares one of the names is not the manager. The names
+    alone decide only for a row without an image.
+    """
     rows = sessions if sessions is not None else canfar_sessions()
     out: list[dict[str, Any]] = []
     for row in rows:
@@ -131,12 +140,7 @@ def find_manager_sessions(sessions: list[dict[str, Any]] | None = None) -> list[
             continue
         image = _session_image(row).lower()
         name = _session_name(row).lower()
-        if "ray-manager" in image or name in {
-            "raymgr",
-            "orx-ray-stg",
-            "ray-manager",
-            "astroai-compute",
-        }:
+        if "ray-manager" in image or (not image and name in _MANAGER_NAMES):
             out.append(row)
     return out
 

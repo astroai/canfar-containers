@@ -32,6 +32,7 @@ _LIB = Path(__file__).resolve().parent
 if str(_LIB) not in sys.path:
     sys.path.insert(0, str(_LIB))
 from astroai_lab_dock import OPENRESEARCH_TOOLS, lab_dock_html  # noqa: E402
+from canfar_owner_gate import OwnerGate, guard  # noqa: E402
 from session_title import stick_html_title  # noqa: E402
 
 PUBLIC_PORT = int(os.environ.get("ASTROAI_OPENRESEARCH_PORT", "5000"))
@@ -271,7 +272,7 @@ def _forward(
             fallback = (
                 b"<!DOCTYPE html><html><body style='font-family:sans-serif;padding:2rem'>"
                 b"<h1>Agents unavailable</h1>"
-                b"<p>Use terminal and run <code>canfar-lab agent list --ui</code>.</p>"
+                b"<p>Use terminal and run <code>canfar lab agent list --ui</code>.</p>"
                 b"</body></html>"
             )
             handler.send_response(503)
@@ -329,7 +330,8 @@ def _forward(
     if streaming:
         try:
             while True:
-                chunk = upstream.read(8192)
+                # read1: return what has arrived; read(n) waits for n bytes and stalls events.
+                chunk = upstream.read1(8192)
                 if not chunk:
                     break
                 handler.wfile.write(chunk)
@@ -349,6 +351,9 @@ class OrxProxyHandler(BaseHTTPRequestHandler):
         sys.stderr.write("orx-proxy: %s\n" % (fmt % args))
 
     def _proxy(self) -> None:
+        # Only the session owner (CANFAR login cookie) or loopback gets past here.
+        if not guard(self, GATE):
+            return
         path = self.path
         if PREFIX and (path == PREFIX or path.startswith(PREFIX + "/")):
             path = path[len(PREFIX) :] or "/"
@@ -388,7 +393,11 @@ class OrxProxyHandler(BaseHTTPRequestHandler):
         self._proxy()
 
 
+GATE = OwnerGate()
+
+
 def main() -> int:
+    sys.stderr.write(f"orx-proxy: {GATE.describe()}\n")
     server = ThreadingHTTPServer(("0.0.0.0", PUBLIC_PORT), OrxProxyHandler)
     sys.stderr.write(
         f"orx-proxy: listening 0.0.0.0:{PUBLIC_PORT} → {ORX_HOST}:{ORX_PORT} "

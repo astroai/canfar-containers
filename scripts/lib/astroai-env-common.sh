@@ -1,6 +1,8 @@
+# shellcheck shell=bash
 # Session path + quota helpers for AstroAI startup scripts.
 # Env save/resume/workspace logic lives in astroai — do not duplicate here.
 
+# shellcheck disable=SC2034  # read by callers that source this file
 ASTROAI_ENV_COMMON_LOADED=1
 set -o pipefail 2>/dev/null || true
 
@@ -23,7 +25,40 @@ astroai_boot_log() {
     echo "[astroai-boot] ${line}" >&2 || true
     dir="${CANFAR_LAB_CONFIG_DIR:-${HOME}/.canfar/lab}"
     mkdir -p "${dir}" 2>/dev/null || return 0
-    echo "${line}" >> "${dir}/boot.log" 2>/dev/null || true
+    { echo "${line}" >> "${dir}/boot.log"; } 2>/dev/null || true
+}
+
+# CANFAR runs sessions as the user's uid, which may have no passwd entry, and
+# USER may be unset. `id -un` then prints the bare uid AND fails, so
+# `$(id -un || echo x)` yields "<uid>\nx". The name comes from USER, LOGNAME,
+# the /arc/home/<name> home, `id -un` when it succeeds, else uid<N>.
+astroai_user_name() {
+    local name="${USER:-${LOGNAME:-}}"
+    if [[ -z "${name}" && "${HOME:-}" == /arc/home/?* ]]; then
+        name="${HOME#/arc/home/}"
+        name="${name%%/*}"
+    fi
+    [[ -n "${name}" ]] || name="$(id -un 2>/dev/null)" || name=""
+    printf '%s\n' "${name:-uid$(id -u)}"
+}
+
+# Python's getpass.getuser() (torch.compile caches, ...) and tools that name
+# files after the user fail without USER/LOGNAME and a passwd entry.
+astroai_ensure_user() {
+    local name
+    name="$(astroai_user_name)"
+    export USER="${USER:-${name}}" LOGNAME="${LOGNAME:-${name}}"
+}
+
+# Per-session state (tokens, logs, TMPDIR) on scratch, which dies with the
+# session: the first writable of $SCRATCH, /scratch, $TMPDIR (it may name a
+# directory that does not exist yet), /tmp.
+astroai_session_state_root() {
+    local root
+    for root in "${SCRATCH:-}" /scratch "${TMPDIR:-}" /tmp; do
+        [[ -n "${root}" && -d "${root}" && -w "${root}" ]] && break
+    done
+    printf '%s\n' "${root}"
 }
 
 # Browser tab: Skaha sets the pod hostname to the session name (lowercase).
@@ -201,7 +236,8 @@ astroai_quota_startup_check() {
     local proj_path
     proj_path="$(astroai_find_arc_project_root)"
     if [[ -n "${proj_path}" ]]; then
-        local proj_label="project ($(basename "${proj_path}"))"
+        local proj_label
+        proj_label="project ($(basename "${proj_path}"))"
         astroai_check_quota "${proj_path}" "${proj_label}" || warned=1
     fi
 

@@ -9,7 +9,7 @@ ARG STARSHIP_VERSION=1.27.0
 ARG STARSHIP_SHA256_X64=10c8eb4cb3b761d9bf59ea828444c2dab36c900b7d69a69e08814b286969df89
 ARG STARSHIP_SHA256_ARM64=341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d
 # 0.4.0 stubs getHyperlinkUri()→null (OSC 8 links dead). next.20 wires the WASM URI API.
-ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
+ARG GHOSTTY_WEB_VERSION=0.4.0-next.25.g835eb27
 ARG NODE_PTY_VERSION=1.1.0
 ARG WS_VERSION=8.23.1
 
@@ -22,7 +22,9 @@ ARG GHOSTTY_WEB_VERSION
 ARG NODE_PTY_VERSION
 ARG WS_VERSION
 
-LABEL io.canfar.skaha.session.type="contributed"
+LABEL io.canfar.skaha.session.type="contributed" \
+      org.opencontainers.image.title="AstroAI Terminal" \
+      org.opencontainers.image.description="Browser terminal (ghostty-web + tmux) for CANFAR"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -95,6 +97,7 @@ RUN chmod a+rx /opt/astroai/bin/osc52-copy
 COPY config/starship.toml /etc/starship.toml
 COPY scripts/ghostty-web-server.mjs /opt/ghostty-web/server.mjs
 COPY scripts/ghostty-web-client.mjs /opt/ghostty-web/client.mjs
+COPY scripts/canfar-owner-gate.mjs /opt/ghostty-web/canfar-owner-gate.mjs
 RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && npm install --omit=dev --prefix /opt/ghostty-web \
         "ghostty-web@${GHOSTTY_WEB_VERSION}" \
@@ -103,7 +106,8 @@ RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/ghostty-vt.wasm \
     && (cd /opt/ghostty-web && node -e 'require("@lydell/node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}).onExit((e) => process.exit(e.exitCode))') \
-    && chmod -R a+rX /opt/ghostty-web
+    && chmod -R a+rX /opt/ghostty-web \
+    && npm cache clean --force
 
 COPY scripts/common-init.sh scripts/startup-terminal.sh /cadc/
 COPY scripts/skaha-startup-terminal.sh /skaha/startup.sh

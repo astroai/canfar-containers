@@ -16,12 +16,10 @@ export ASTROAI_MARIMO_PORT="${ASTROAI_MARIMO_PORT:-2718}"
 export ASTROAI_TAB_TITLE="${ASTROAI_TAB_TITLE:-CANFAR Studio}"
 
 # Per-session state on scratch (dies with the session; Settings snapshots carry it to /arc).
-_user="${USER:-${LOGNAME:-$(id -un 2>/dev/null || echo user)}}"
-# An inherited TMPDIR may name a directory that does not exist yet: /tmp last.
-for _root in "${SCRATCH:-}" /scratch "${TMPDIR:-}" /tmp; do
-    [[ -n "${_root}" && -d "${_root}" && -w "${_root}" ]] && break
-done
-_dsh_state="${_root}/.dsh-${_user}"
+# shellcheck disable=SC1091
+source /opt/astroai/lib/astroai-env-common.sh
+_root="$(astroai_session_state_root)"
+_dsh_state="${_root}/.dsh-$(astroai_user_name)"
 mkdir -p "${_dsh_state}/logs" "${_dsh_state}/tmp" "${_dsh_state}/pnpm-store" "${_dsh_state}/pnpm-home" \
     "${_dsh_state}/tools"
 # The proxy drops tools/<id> when a tab with "start" is first opened; the loop
@@ -200,11 +198,16 @@ _start_tool() {
         jupyter)
             # Image config comes from /etc/jupyter (system path); the user's own
             # ~/.jupyter settings and workspaces carry over between sessions.
+            # No token here, so Jupyter's own same-origin checks stay on: the
+            # image config allows any Origin and skips XSRF, which would let
+            # another site open kernels with the user's cookie.
+            # The proxy forwards the browser's Host, so same-origin passes.
             mkdir -p "${_dsh_state}/jupyter-runtime"
             (cd "${SRCDIR}" && JUPYTER_RUNTIME_DIR="${_dsh_state}/jupyter-runtime" \
                 exec setsid jupyter lab --ip 127.0.0.1 \
                 --port "${ASTROAI_JUPYTER_PORT}" --no-browser --ServerApp.token='' \
                 --ServerApp.password='' --ServerApp.allow_remote_access=True \
+                --ServerApp.allow_origin='' --ServerApp.disable_check_xsrf=False \
                 --ServerApp.base_url="${_base}/jupyter/" --ServerApp.root_dir=/ \
                 --ServerApp.preferred_dir="${SRCDIR}" --ServerApp.log_level=WARN) >>"${log}" 2>&1 &
             ;;

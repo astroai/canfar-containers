@@ -64,6 +64,10 @@ check_image() {
 
 check_image improc ""
 
+# Headless: no profile, a uid without a passwd entry. python3 must be the venv.
+docker run --rm -u 54321:54321 -e HOME=/tmp "${REGISTRY}/${OWNER}/improc:${TAG}" \
+    python3 -c "import astropy, photutils, torch; print('PASS: headless python3 is the improc venv')"
+
 # IRAF the way a CANFAR user meets it: a uid with no passwd entry, HOME on a
 # mounted volume (like /arc/home), a scratch volume where the profile points
 # TMPDIR at a folder nobody created yet, and a login shell.

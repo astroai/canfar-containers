@@ -10,14 +10,17 @@ ARG OWNER=astroai
 ARG BASE_NAME=base
 ARG TAG=local
 # Keep in sync with dockerfiles/terminal/Dockerfile.
-ARG GHOSTTY_WEB_VERSION=0.4.0-next.20.g1858a59
+ARG GHOSTTY_WEB_VERSION=0.4.0-next.25.g835eb27
 ARG NODE_PTY_VERSION=1.1.0
 ARG WS_VERSION=8.23.1
 
 # orx embeds its web UI (ui/dist), so build that first, as upstream CI does:
 # node 22, the pnpm pinned in ui/package.json, frozen lockfile, vite build.
 FROM node:22-bookworm AS orx-src
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# vite's build ran out of V8 heap (Node's default limit, sized from host RAM)
+# once the UI grew; give it room explicitly.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    NODE_OPTIONS=--max-old-space-size=6144
 # Rebuild these stages when the default branch moves.
 ADD https://api.github.com/repos/alphaXiv/openresearch-cli/git/refs/heads/main /tmp/orx-head.json
 RUN test -s /tmp/orx-head.json \
@@ -66,6 +69,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tmux \
 
 COPY scripts/ghostty-web-server.mjs /opt/ghostty-web/server.mjs
 COPY scripts/ghostty-web-client.mjs /opt/ghostty-web/client.mjs
+COPY scripts/canfar-owner-gate.mjs /opt/ghostty-web/canfar-owner-gate.mjs
 RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && npm install --omit=dev --prefix /opt/ghostty-web \
         "ghostty-web@${GHOSTTY_WEB_VERSION}" \
@@ -74,7 +78,8 @@ RUN chmod a+r /opt/ghostty-web/server.mjs /opt/ghostty-web/client.mjs \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/dist/ghostty-web.js \
     && test -f /opt/ghostty-web/node_modules/ghostty-web/ghostty-vt.wasm \
     && (cd /opt/ghostty-web && node -e 'require("@lydell/node-pty").spawn("/bin/sh", ["-c", "exit 0"], {}).onExit((e) => process.exit(e.exitCode))') \
-    && chmod -R a+rX /opt/ghostty-web
+    && chmod -R a+rX /opt/ghostty-web \
+    && npm cache clean --force
 
 ENV PATH="/opt/astroai/bin:${PATH}" \
     ORX_NO_UPDATE_CHECK=1 \

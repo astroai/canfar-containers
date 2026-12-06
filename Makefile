@@ -39,10 +39,8 @@ DEFAULT_IMAGES := \
 	studio improc-studio specproc-studio \
 	terminal
 
-# Buildable, not in build-all (Studio covers them; bake targets kept)
-EXTRA_IMAGES := marimo vscode notebook \
-	improc-terminal improc-notebook specproc-terminal specproc-notebook \
-	ray-worker-improc
+# Buildable, not in build-all
+EXTRA_IMAGES := ray-worker-improc
 
 ALL_IMAGES := $(DEFAULT_IMAGES) $(EXTRA_IMAGES)
 
@@ -88,35 +86,12 @@ help:
 	@echo "  make test-canfar-ray | test-canfar-ray-autoscale | test-canfar-ray-contributed | test-canfar-ray-gpu"
 	@echo "  make test-host              docker-free host self-checks"
 	@echo ""
-	@echo "Lint / sync"
-	@echo "  make lint                   lint-doc-quota + test-host"
-	@echo "  make sync-marimo-starter | sync-notebook-starters | lint-doc-quota"
+	@echo "Lint"
+	@echo "  make lint                   lint-doc-quota + lint-shell + test-host"
 	@echo ""
 	@echo "  make clean | clean-all"
 	@echo "  make harbor-cleanup       DRY_RUN=1 preview; omit DRY_RUN to delete stale Harbor tags"
 	@echo "  OWNER=$(OWNER)  REGISTRY=$(REGISTRY)  BUILD_TAG=$(BUILD_TAG)  TAG=$(TAG)"
-
-# ---------------------------------------------------------------------------
-# Sync (starters from sibling canfar-lab)
-# ---------------------------------------------------------------------------
-
-ASTROAI_LAB_DIR ?= $(shell test -d ../canfar-lab && echo ../canfar-lab || echo ../astroai-lab)
-ASTROAI_LAB_STARTER ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/starter.py
-ASTROAI_LAB_IPYNB ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/starter.ipynb
-ASTROAI_LAB_RAY_NB ?= $(ASTROAI_LAB_DIR)/src/canfar_lab/data/notebooks/ray_train.ipynb
-
-.PHONY: sync-marimo-starter sync-notebook-starters
-sync-marimo-starter: ## copy marimo starter.py from sibling astroai-lab checkout
-	@test -f "$(ASTROAI_LAB_STARTER)" || { echo "missing $(ASTROAI_LAB_STARTER)"; exit 1; }
-	cp "$(ASTROAI_LAB_STARTER)" config/notebooks/starter.py
-	@echo "updated config/notebooks/starter.py from $(ASTROAI_LAB_STARTER)"
-
-sync-notebook-starters: sync-marimo-starter ## copy all lab notebooks into config/notebooks
-	@test -f "$(ASTROAI_LAB_IPYNB)" || { echo "missing $(ASTROAI_LAB_IPYNB)"; exit 1; }
-	@test -f "$(ASTROAI_LAB_RAY_NB)" || { echo "missing $(ASTROAI_LAB_RAY_NB)"; exit 1; }
-	cp "$(ASTROAI_LAB_IPYNB)" config/notebooks/starter.ipynb
-	cp "$(ASTROAI_LAB_RAY_NB)" config/notebooks/ray_train.ipynb
-	@echo "updated config/notebooks/{starter.ipynb,ray_train.ipynb}"
 
 # ---------------------------------------------------------------------------
 # Build
@@ -245,6 +220,9 @@ push-latest-tags: ## point :latest at existing :$(TAG) digests in Harbor
 	done
 
 .PHONY: release-push release-push-ray release-push-improc release-push-specproc
+# --pull: a release re-resolves python:3.13-slim, debian, rust, node and bun
+# instead of reusing whatever this machine cached (a local release build:
+# make build-all BAKE_FLAGS="--load --pull" BUILD_TAG=$(TAG)).
 # Releases ship canfar-lab from PyPI or a released wheel. A dev/rc wheel left
 # in CANFAR_LAB_DIST would end up in base and every image built on it:
 # refuse it unless ALLOW_DEV_CANFAR_LAB=1.
@@ -263,19 +241,19 @@ check-release-lab:
 	fi
 
 release-push: check-release-lab ## bake+push the public release group to Harbor as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) release
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) release
 	@$(MAKE) push-latest-tags IMAGES="$(SESSION_IMAGES)" TAG=$(TAG)
 
 release-push-ray: check-release-lab ## bake+push ray-manager + ray-worker as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) ray-manager ray-worker
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) ray-manager ray-worker
 	@$(MAKE) push-latest-tags IMAGES="$(RAY_IMAGES)" TAG=$(TAG)
 
 release-push-improc: check-release-lab ## bake+push improc family as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(IMPROC_IMAGES)
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) $(IMPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(IMPROC_IMAGES)" TAG=$(TAG)
 
 release-push-specproc: check-release-lab ## bake+push specproc family as :$(TAG) and :latest
-	TAG=$(TAG) docker buildx bake --push $(BAKE_ALLOW) $(SPECPROC_IMAGES)
+	TAG=$(TAG) docker buildx bake --push --pull $(BAKE_ALLOW) $(SPECPROC_IMAGES)
 	@$(MAKE) push-latest-tags IMAGES="$(SPECPROC_IMAGES)" TAG=$(TAG)
 
 # ---------------------------------------------------------------------------
@@ -294,6 +272,30 @@ test-local: ## verify session images (parallel; ray-worker: make test-ray)
 	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) failed." >&2; exit 1; fi
 	./scripts/test-work-overlay.sh
 	./scripts/test-status-arc-project.sh
+	$(MAKE) test-listeners
+	$(MAKE) test-owner-gate
+
+# Contributed UI images: only the owner's CANFAR login gets past :5000
+# (docs/SECURITY.md), checked against a stub whoami.
+.PHONY: test-owner-gate
+test-owner-gate: ## contributed images: owner gate (stub whoami)
+	@fails=0; \
+	for img in studio terminal openscience openresearch; do \
+		TAG=$(BUILD_TAG) ./scripts/test-owner-gate-local.sh "$$img" || fails=$$((fails + 1)); \
+	done; \
+	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) failed the owner gate test." >&2; exit 1; fi
+
+# Contributed UI images: only the :5000 front listens beyond loopback (the
+# tabs are opened first so tools that start on first use are running).
+STUDIO_TABS := /terminal/ /jupyter/lab /marimo/ /vscode/ /lab/
+.PHONY: test-listeners
+test-listeners: ## contributed images: nothing but :5000 listens beyond loopback
+	@fails=0; \
+	for img in studio terminal openscience openresearch; do \
+		tabs=""; [[ "$$img" == studio ]] && tabs="$(STUDIO_TABS)"; \
+		TAG=$(BUILD_TAG) ./scripts/test-listeners-local.sh "$$img" $$tabs || fails=$$((fails + 1)); \
+	done; \
+	if [[ "$$fails" -gt 0 ]]; then echo "$$fails image(s) listen beyond loopback." >&2; exit 1; fi
 
 # Runs the default images — DEFAULT_IMAGES is the canonical list (pass it so
 # adding/removing an image stays single-sourced). For a single-image dev run
@@ -309,6 +311,7 @@ test-agent-local: ## agent command matrix on all session images (local, mounted 
 test-studio-local: ## Studio: Connect token, Chat + Settings tabs, Lab auth via proxy, onboarding, save/restore
 	@chmod +x scripts/test-studio-local.sh
 	@TAG=$(BUILD_TAG) ./scripts/test-studio-local.sh
+	@TAG=$(BUILD_TAG) ./scripts/test-owner-gate-local.sh studio
 
 test-ray: build-ray build-base ## Ray image checks + local cluster join + UI
 	chmod +x scripts/test-ray-*.sh scripts/test-astroai-lab-loop.sh scripts/ray-head-start.sh \
@@ -371,7 +374,7 @@ test-canfar-ray-autoscale: ## CANFAR headless cluster: 2-node autoscaled job, id
 # Clean / lint
 # ---------------------------------------------------------------------------
 
-.PHONY: clean clean-all lint-doc-quota lint ray-launch harbor-cleanup
+.PHONY: clean clean-all lint-doc-quota lint-shell lint harbor-cleanup
 
 harbor-cleanup: ## Harbor GC: keep this+prior YY.MM + latest (DRY_RUN=1 to preview)
 	@chmod +x scripts/harbor-cleanup.sh
@@ -395,27 +398,39 @@ lint-doc-quota: ## forbid test-canfar.sh from reintroducing the false 'headless 
 	chmod +x scripts/lint-doc-quota.sh
 	./scripts/lint-doc-quota.sh
 
-test-host: ## docker-free checks (selfchecks + agent-wizard unit tests)
-	chmod +x scripts/peek_selfcheck.sh scripts/osc52_copy_selfcheck.sh scripts/lib/test_astroai_boot_log.sh scripts/lib/test_astroai_whats_new.sh
+test-host: ## docker-free checks (selfchecks, session shell, proxies, agent-wizard)
+	chmod +x scripts/peek_selfcheck.sh scripts/osc52_copy_selfcheck.sh scripts/lib/test_astroai_boot_log.sh \
+		scripts/lib/test_astroai_whats_new.sh scripts/lib/test_session_shell.sh
 	./scripts/peek_selfcheck.sh
 	./scripts/osc52_copy_selfcheck.sh
 	./scripts/lib/test_astroai_boot_log.sh
 	./scripts/lib/test_astroai_whats_new.sh
+	./scripts/lib/test_session_shell.sh
 	python3 scripts/lib/test_agent_wizard_verbs.py
 	python3 scripts/lib/test_orx_canfar_proxy.py
 	python3 scripts/lib/test_studio_canfar_proxy.py
 	python3 scripts/lib/test_studio_ray_route.py
 	python3 scripts/lib/test_orx_wire_compute.py
-	python3 scripts/lib/test_astroai_html_proxy.py
+	python3 scripts/lib/test_canfar_owner_gate.py
+	@if command -v node >/dev/null 2>&1; then node scripts/test_canfar_owner_gate.mjs; \
+	else echo "test-host: node not installed, canfar-owner-gate.mjs check skipped"; fi
 	python3 scripts/lib/test_session_title.py
-	python3 scripts/lib/test_canfar_marimo_env.py
+	uvx --quiet --with pytest pytest -q scripts/lib/test_ipython_kernel_config.py \
+		scripts/lib/test_openscience_canfar_proxy.py scripts/lib/test_openscience_wrapper.py
 	@! grep -F '[AstroAI]' config/starship.toml
 	@! grep -E 'format = "in ' config/starship.toml
 	@grep -q 'disabled = true' config/starship.toml
 
-lint: ## doc-quota guard + docker-free host tests
-	$(MAKE) lint-doc-quota
-	$(MAKE) test-host
+# Warnings and errors only. SC2034 (unused: often read by a sourcing script),
+# SC2088 (literal ~ in messages) and SC2120 (optional args) are noise here.
+SHELL_SCRIPTS = scripts/*.sh scripts/lib/*.sh ray/worker/*.sh dockerfiles/improc/*.sh \
+	scripts/peek scripts/osc52-copy
+lint-shell: ## shellcheck the shell scripts (skipped when shellcheck is not installed)
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		shellcheck -S warning -e SC2034,SC2088,SC2120 -x $(SHELL_SCRIPTS) && echo "shellcheck OK"; \
+	else echo "lint-shell: shellcheck not installed, skipped"; fi
 
-ray-launch:
-	./scripts/ray-launch.sh
+lint: ## doc-quota guard + shellcheck + docker-free host tests
+	$(MAKE) lint-doc-quota
+	$(MAKE) lint-shell
+	$(MAKE) test-host

@@ -54,6 +54,8 @@ elif [[ -f "${legacy_env}" ]]; then
 fi
 
 export RAY_MANAGER_MODE="${RAY_MANAGER_MODE:-contributed}"
+# shellcheck disable=SC1091
+source /opt/astroai/lib/ray-version.sh
 export RAY_CLUSTER_ID="${RAY_CLUSTER_ID:-}"
 # Skaha sets skaha_sessionid in every session, headless included
 # (launch-headless.yaml); empty only outside Skaha (local tests).
@@ -67,6 +69,11 @@ if [[ -z "${RAY_CLUSTER_ID}" ]]; then
         export RAY_CLUSTER_ID="default"
     fi
 fi
+# Letters and digits only (mgr-<session> -> mgr<session>): canfar-lab names
+# the autoscaler workers after this form, and the manager's GC and status
+# view look them up by RAY_CLUSTER_ID.
+RAY_CLUSTER_ID="$(ray_safe_cluster_name "${RAY_CLUSTER_ID}")"
+export RAY_CLUSTER_ID
 export RAY_DASHBOARD_PORT="${RAY_DASHBOARD_PORT:-8265}"
 if [[ "${RAY_MANAGER_MODE}" == "headless" ]]; then
     # Headless: no Skaha proxy in front; other sessions of the user reach the
@@ -76,8 +83,6 @@ fi
 # Jobs / Dashboard API is local to this pod — RayExecutor() reads this.
 export CANFAR_RAY_JOBS_ADDRESS="${CANFAR_RAY_JOBS_ADDRESS:-http://127.0.0.1:${RAY_DASHBOARD_PORT}}"
 export RAY_DASHBOARD_LOCAL_URL="${RAY_DASHBOARD_LOCAL_URL:-http://127.0.0.1:${RAY_DASHBOARD_PORT}}"
-# shellcheck disable=SC1091
-source /opt/astroai/lib/ray-version.sh
 RAY_VERSION_EXPECTED="$(ray_version_expected)"
 export RAY_VERSION_EXPECTED
 export RAY_HEAD_PORT="${RAY_HEAD_PORT:-6379}"

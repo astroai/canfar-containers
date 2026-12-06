@@ -25,7 +25,8 @@ c.ServerApp.log_level = "WARN"
 c.FileContentsManager.delete_to_trash = False
 c.InlineBackend.figure_formats = {"png", "jpeg", "svg", "pdf"}
 
-# CANFAR proxy handles auth via session token (set in startup-notebook.sh).
+# Studio (scripts/startup-studio.sh) starts Jupyter on loopback behind
+# studio-canfar-proxy.py and passes --ServerApp.token='' on the command line.
 c.PasswordIdentityProvider.hashed_password = ""
 _token = os.environ.get("JUPYTER_TOKEN", "")
 if _token:

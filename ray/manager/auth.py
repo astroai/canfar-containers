@@ -171,7 +171,14 @@ def check_request(method: str, headers: Mapping[str, str], cookies: Mapping[str,
 
 
 def upstream_auth_headers() -> dict[str, str]:
-    """Headers the proxy sends to the Ray dashboard on an authenticated call."""
+    """Headers the proxy sends to the Ray dashboard on an authenticated call.
+
+    None when the head runs without token auth (RAY_AUTH_MODE other than
+    ``token``): Ray 2.61 rejects a token sent to a head with auth disabled,
+    and a token file left in ~/.ray from an earlier cluster would do that.
+    """
+    if os.environ.get("RAY_AUTH_MODE", "token").strip().lower() != "token":
+        return {}
     token = ray_token()
     return {"Authorization": f"Bearer {token}"} if token else {}
 

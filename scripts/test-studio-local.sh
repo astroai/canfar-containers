@@ -17,7 +17,7 @@ IMAGE="${REGISTRY}/${OWNER}/studio:${TAG}"
 HOST_PORT="${STUDIO_TEST_PORT:-15060}"
 SESSION_ID="studio-local-$$"
 BASE="http://127.0.0.1:${HOST_PORT}/session/contrib/${SESSION_ID}"
-NAME="studio-local-test-$$"
+NAME="${STUDIO_TEST_PREFIX:-}studio-local-test-$$"
 
 WORKDIR="$(mktemp -d -p "${TMPDIR:-/tmp}" studiotest.XXXX)"
 FAKE_HOME="${WORKDIR}/home"
@@ -46,7 +46,7 @@ start_session() {
     docker rm -f "${NAME}" >/dev/null 2>&1 || true
     docker run -d --name "${NAME}" -u "$(id -u):$(id -g)" \
         -e HOME=/arc/home/testuser -e USER=testuser -e SCRATCH=/scratch \
-        -e skaha_sessionid="${SESSION_ID}" \
+        -e skaha_sessionid="${SESSION_ID}" -e CANFAR_OWNER_GATE=off \
         -p "${HOST_PORT}:5000" \
         -v "${FAKE_HOME}:/arc/home/testuser" -v "${scratch}:/scratch" \
         "${IMAGE}" >/dev/null
@@ -138,6 +138,9 @@ docker exec "${NAME}" grep -q 'id: session-log-deepseek' \
     /arc/home/testuser/.dsh/profiles/astroai/cordis.patch.yml || fail "session-log upload not disabled"
 docker exec "${NAME}" sh -c 'tr "\0" "\n" </proc/$(pgrep -f "node /opt/astroai/bin/dsh" | head -1)/environ' \
     | grep -qx DSH_TELEMETRY_DISABLED=1 || fail "dsh runs without DSH_TELEMETRY_DISABLED"
+# Jupyter (no token): same-origin Lab requests and kernels work, another site's do not.
+python3 "$(dirname "$0")/lib/studio_jupyter_origin_check.py" "${BASE}" \
+    || fail "Jupyter same-origin / cross-site check"
 
 # The Lab itself only trusts the proxy's bearer.
 direct="$(docker exec "${NAME}" curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4792/api/state)"
