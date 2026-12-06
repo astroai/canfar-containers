@@ -62,11 +62,13 @@ group "release" {
   ]
 }
 
-group "improc" {
+# Families. Not named improc/specproc: a group shadows the target of the same
+# name, and `make build/improc` must build the single image.
+group "improc-family" {
   targets = ["improc", "improc-studio"]
 }
 
-group "specproc" {
+group "specproc-family" {
   targets = ["specproc", "specproc-studio"]
 }
 
