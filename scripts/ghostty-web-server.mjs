@@ -55,6 +55,10 @@ ${stickTitleScript(TITLE)}
 <script>if(!location.pathname.endsWith("/"))location.replace(location.pathname+"/"+location.search+location.hash);</script>
 <style>
 html,body{margin:0;height:100%;background:#1e1e2e;overflow:hidden}
+/* Fill the body, not the viewport: Studio's tab strip pushes the body down
+   (margin-top), and a viewport-sized terminal would hide its top rows (tmux
+   status and the first prompt) under the strip. */
+body{position:relative}
 #terminal{position:absolute;inset:0}
 #terminal canvas{display:block}
 </style>

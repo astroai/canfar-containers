@@ -153,8 +153,9 @@ _start_dsh() {
     _stop_pid "${DSH_PID:-}" 10
     : >"${_dsh_log}"
     rm -f "${ASTROAI_DSH_TOKEN_FILE}"
-    # dsh reads keys from ~/.dsh/.credentials.yaml; inherited env would shadow it
-    # (the dsh routes in canfar-lab's support.yaml).
+    # dsh reads keys from ~/.dsh/.credentials.yaml first and the environment only
+    # for a key the file lacks: a copy inherited from ~/.canfar/lab/.env would
+    # keep a key cleared in Settings alive (the dsh routes in canfar-lab's support.yaml).
     # DSH_TELEMETRY_DISABLED: no session-log export to DeepSeek on thumbs up/down.
     # Own process group, so a stop also reaches the agents and MCP servers it runs.
     (cd "${SRCDIR}" && exec setsid env -u OPENCODE_API_KEY -u DEEPSEEK_API_KEY \
