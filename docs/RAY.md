@@ -10,7 +10,7 @@ it on its pod IP with the cluster's Ray token.
 ```mermaid
 flowchart LR
   Start["AstroAI hub: Start batch compute<br/>or canfar lab cluster start"] --> Mgr["ray-manager (headless)<br/>head :6379, dashboard + Jobs API :8265"]
-  Mgr -- "Ray autoscaler" --> W["ray-as-* worker sessions<br/>(ray-worker, ray-worker-improc)"]
+  Mgr -- "Ray autoscaler" --> W["ray-as-* worker sessions<br/>(ray-worker, improc, specproc)"]
   Mgr -- "head.json, heartbeat" --> Arc[("/arc/home/&lt;user&gt;/.canfar/lab/ray")]
   Arc --> Studio["CANFAR Studio /ray/<br/>(dashboard, token added)"]
   Arc --> Run["canfar lab run, RayExecutor"]
@@ -89,7 +89,7 @@ Never share a cluster across users (one token, one set of credentials, one
 | `gpu` | fixed 4c/16G + 1 GPU | 1 | GPU tasks (no flexible fallback) |
 
 ```bash
-canfar lab cluster start --pool cpu-io:image=ray-worker-improc,max=8 --pool mem-xl:max=2
+canfar lab cluster start --pool cpu-io:image=improc,max=8 --pool mem-xl:max=2
 canfar lab cluster pools          # pools, shapes and their Ray resource names
 ```
 
@@ -112,8 +112,11 @@ to zero on its own. For many independent shell jobs without Ray, see
   10 min); Skaha's error text shows in `cluster status`.
 - **Memory.** Workers advertise 65% (heap) and 20% (object store) of the
   pool's RAM, capped by the pod's cgroup limit.
-- **Images.** `ray-worker`, or `ray-worker-improc` (Ray inside the improc
-  science venv: astropy, photutils, torch, sourcextractor++). For a pixi
+- **Images.** `ray-worker`, or a science image: `improc` (Ray inside the
+  improc venv: astropy, photutils, torch, torchfits, xmatcher,
+  sourcextractor++) or `specproc` (Ray inside the specproc venv: Payne Zero,
+  torch, torchfits, xmatcher, torchgaiaxp). A science pool launches its
+  workers with `cmd=/opt/astroai/bin/start-ray-worker.sh`. For a pixi
   environment on `/arc`, use
   `ray.init(runtime_env={"py_executable": "/arc/projects/<group>/envs/<env>/.pixi/envs/default/bin/python"})`;
   it needs the same Python minor and `ray[default]==<pin>`.
@@ -217,7 +220,8 @@ Skaha server than the manager's (`active.server`).
 |-------|--------|---------------|-------|
 | `ray-manager` | `base` | `headless`, `contributed` | Head + autoscaler + FastAPI manager; register it as Contributed for the opt-in mode |
 | `ray-worker` | `base` | `headless` | `base` plus ~210 kB of worker scripts |
-| `ray-worker-improc` | `improc` | `headless` | Ray in the improc science venv |
+| `improc` | `base` | `headless` | Science image and Ray worker: Ray in the improc venv |
+| `specproc` | `base` | `headless` | Science image and Ray worker: Ray in the specproc venv |
 
 Skaha refuses unlabelled Harbor tags for public launches. **Label every Ray
 tag you publish** (Harbor, project `astroai`, the repository, the tag, **Add
@@ -226,9 +230,27 @@ labels**); `make release-push` does not set labels. Unlabelled ad-hoc tags
 autoscaler tries a public launch first, then retries `--private` with the
 credential from the canfar config (never put in worker env).
 
-One venv runs Ray: `ASTROAI_RAY_VENV` (`/opt/canfar` from `base`; the improc
-venv in `ray-worker-improc`), with `ray`, `python` and `canfar-lab` in its
-`bin/`. Workers run as a headless session does: the user's uid (no passwd
+One venv runs Ray: `ASTROAI_RAY_VENV` (`/opt/canfar` from `base` in
+`ray-worker` and `ray-manager`, with `ray`, `python` and `canfar-lab` in its
+`bin/`; `/opt/astroai/venv/improc` or `/opt/astroai/venv/specproc` in the
+science images, with `ray` and `python`).
+
+**Science images as workers.** `improc` and `specproc` carry Ray at the
+`config/ray-deps.txt` pin in their science venv (the image's default
+`python`, on the shared `PYTHON_VERSION`) plus the worker scripts at the
+`ray-worker` paths: `/opt/astroai/bin/start-ray-worker.sh`,
+`/opt/astroai/bin/ray-network-probe.sh`, `/opt/astroai/lib/ray-version.sh`.
+Their entrypoint is unchanged, so a batch job or a Studio session starts as
+before; a worker gets the explicit command
+`/opt/astroai/bin/start-ray-worker.sh` and the same env contract as
+`ray-worker`. Ray only adds packages to those venvs: the build fails if it
+would change torch, numpy, scipy or another protected package
+(`RAY_VENV_PROTECT` in `scripts/lib/install-ray-venv.sh`). `improc-studio`
+and `specproc-studio` inherit it: notebooks on the science kernel get the
+Ray Jobs client at the cluster's version, and `ray` on the shell's PATH is
+the science venv's (same pin), while `canfar lab` keeps its own Ray in
+`/opt/canfar` and Studio's `/ray/` proxy needs no Ray at all. The retired `ray-worker-improc` image is not built
+any more. Workers run as a headless session does: the user's uid (no passwd
 entry needed), `/scratch` for Ray's temp, `TMPDIR` falling back to `/tmp`
 when unusable, and no login profile.
 
@@ -245,6 +267,7 @@ make build-ray BUILD_TAG=$TAG TAG=$TAG
 make build-ray CANFAR_LAB_DIST=../canfar-lab/dist    # unreleased canfar-lab wheel (base too)
 make test-ray                      # containers, local cluster, UI, scenarios, lab loop
 make test-ray SMOKE=1              # fast subset
+make test-ray-science              # improc + specproc workers on a local head (build them first)
 make release-push-ray TAG=$TAG
 make test-canfar-ray TAG=$TAG             # live: headless start, pod IP + token, /ray/, a 1-node job
 make test-canfar-ray-autoscale TAG=$TAG   # live: 2-node job, idle scale-down to zero

@@ -26,22 +26,21 @@ flowchart LR
 | Image | Harbor path | Skaha type | Port | Portal? |
 |-------|-------------|------------|------|---------|
 | `base` | `…/astroai/base:<tag>` | — | — | No (parent / headless) |
-| `improc` | `…/astroai/improc:<tag>` | Headless | — | Batch |
+| `improc` | `…/astroai/improc:<tag>` | Headless | — | Batch; Ray worker (pool `image=improc`) |
 | `improc-studio` | `…/astroai/improc-studio:<tag>` | Contributed | 5000 | Yes |
-| `specproc` | `…/astroai/specproc:<tag>` | Headless | — | Batch |
+| `specproc` | `…/astroai/specproc:<tag>` | Headless | — | Batch; Ray worker (pool `image=specproc`) |
 | `specproc-studio` | `…/astroai/specproc-studio:<tag>` | Contributed | 5000 | Yes |
 | `openscience` | `…/astroai/openscience:<tag>` | Contributed | 5000 | Yes |
 | `openresearch` | `…/astroai/openresearch:<tag>` | Contributed | 5000 | Yes |
 | `studio` | `…/astroai/studio:<tag>` | Contributed | 5000 | Yes |
 | `ray-manager` | `…/astroai/ray-manager:<tag>` | Headless (default) / Contributed | 5000 | Contributed mode only |
 | `ray-worker` | `…/astroai/ray-worker:<tag>` | Headless | — | No — manager launches |
-| `ray-worker-improc` | `…/astroai/ray-worker-improc:<tag>` | Headless | — | No — pool `image=ray-worker-improc`; not in `build-all` |
 | `terminal` | `…/astroai/terminal:<tag>` | Contributed | 5000 | Yes |
 
 OCI label `io.canfar.skaha.session.type` marks `headless` / `contributed`.
 
 Ray: the manager runs headless by default; register **`ray-manager`** as Contributed only
-for the opt-in contributed mode. Harbor labels: `ray-worker`, `ray-worker-improc` →
+for the opt-in contributed mode. Harbor labels: `ray-worker`, `improc`, `specproc` →
 `headless`; `ray-manager` → `headless` + `contributed`. See [RAY.md](RAY.md#images).
 Register **`improc-studio`** (Contributed, 5000). Leave **`improc`** headless for
 batch. Build/push: `make build-improc` / `make push-improc`. `terminal` is in

@@ -56,6 +56,18 @@ check_image() {
     assert-image-python /opt/astroai/venv/improc/bin/python
     /opt/astroai/venv/improc/bin/python /opt/astroai/check-improc-python.py
     /opt/astroai/venv/improc/bin/python -c \"import ccdproc, photutils, xmatcher, galsim, piff, astroscrappy, lacosmic, sfft, zogyp, healpy, healsparse, mocpy, hpgeom, scarlet, scarlet2, twirl, skimage, astroquery, cv2, petrofit, montage_wrapper, galight, lenstronomy, tractor, torch, torchfits, torchsky, torchregress, tensorflow, maximask_and_maxitrack, weightmask, ngmix, sourcextractor; assert '+cu' in torch.__version__, torch.__version__; print('PASS: improc python imports')\"
+    # Ray worker image: Ray at the stamp's version in the improc venv (and the
+    # same in /opt/canfar for canfar-lab), worker scripts at the ray-worker paths.
+    want=\$(tr -d '[:space:]' </opt/astroai/ray-version.txt)
+    if [[ \"\${ASTROAI_RAY_VENV:-}\" == /opt/astroai/venv/improc && -x /opt/astroai/bin/start-ray-worker.sh \\
+          && -x /opt/astroai/bin/ray-network-probe.sh && -r /opt/astroai/lib/ray-version.sh ]] \\
+       && [[ \"\$(/opt/astroai/venv/improc/bin/python -c 'import ray; print(ray.__version__)')\" == \"\${want}\" ]] \\
+       && [[ \"\$(/opt/canfar/bin/python -c 'import ray; print(ray.__version__)')\" == \"\${want}\" ]]; then
+      echo \"PASS: Ray \${want} worker in the improc venv\"
+    else
+      echo \"FAIL: Ray worker (ASTROAI_RAY_VENV=\${ASTROAI_RAY_VENV:-}, stamp \${want})\"
+      missing=\$((missing + 1))
+    fi
     ${extra}
     exit \"\$missing\"
     "

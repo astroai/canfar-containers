@@ -35,6 +35,16 @@ assert a.readlink() == b.readlink() == pathlib.Path('/specproc-data/linelists/sy
 PY
         assert-image-python /opt/astroai/venv/specproc/bin/python
         HOME=/opt/astroai/pymoog-home /opt/astroai/venv/specproc/bin/python /opt/astroai/specproc-smoke.py
+        # Ray worker image: Ray at the stamp's version in the specproc venv (and
+        # the same in /opt/canfar for canfar-lab), worker scripts in place.
+        want=\$(tr -d '[:space:]' </opt/astroai/ray-version.txt)
+        test \"\${ASTROAI_RAY_VENV}\" = /opt/astroai/venv/specproc
+        test -x /opt/astroai/bin/start-ray-worker.sh
+        test -x /opt/astroai/bin/ray-network-probe.sh
+        test -r /opt/astroai/lib/ray-version.sh
+        test \"\$(/opt/astroai/venv/specproc/bin/python -c 'import ray, torchfits, xmatcher, torchgaiaxp; print(ray.__version__)')\" = \"\${want}\"
+        test \"\$(/opt/canfar/bin/python -c 'import ray; print(ray.__version__)')\" = \"\${want}\"
+        echo \"PASS: Ray \${want} worker in the specproc venv\"
         ${extra}
     " || missing=$((missing + 1))
 }

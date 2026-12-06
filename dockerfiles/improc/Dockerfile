@@ -332,3 +332,31 @@ RUN set -euo pipefail; \
 # Headless jobs run without a profile: python3 is the improc venv, as in a
 # session shell (improc-profile.sh) and in specproc.
 ENV PATH="/opt/astroai/venv/improc/bin:${PATH}"
+
+# Ray worker image: a pool with image=improc and
+# cmd=/opt/astroai/bin/start-ray-worker.sh joins the head through the env
+# contract in docs/RAY.md, and its tasks run in this venv (no runtime_env).
+# Ray at the config/ray-deps.txt pin goes into the venv (cluster ABI: same Ray
+# and PYTHON_VERSION as the head). It only adds packages: install-ray-venv.sh
+# fails the build if it would move the torch/numpy/scipy/TF/JAX stack. Last
+# layer, so a Ray bump does not rebuild the venv. Sessions and jobs keep their
+# startup: only the worker command reads ASTROAI_RAY_VENV. RAY_IMAGE_TAG comes
+# from base.
+COPY config/ray-deps.txt /tmp/ray-deps.txt
+COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
+RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
+    && RAY_VENV_PROTECT="torch numpy scipy tensorflow jax jaxlib astropy torchfits xmatcher" \
+       bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/improc /tmp/ray-deps.txt \
+    && /opt/astroai/venv/improc/bin/python -c "import ray, torch, torchfits, xmatcher, astropy; from ray.job_submission import JobSubmissionClient; assert '+cu' in torch.__version__, torch.__version__; print('ray', ray.__version__, 'torch', torch.__version__)" \
+    && rm -f /tmp/ray-deps.txt \
+    && uv cache clean \
+    && rm -rf /root/.cache
+
+ENV ASTROAI_RAY_VENV=/opt/astroai/venv/improc
+
+COPY ray/worker/start-worker.sh /opt/astroai/bin/start-ray-worker.sh
+COPY scripts/ray-network-probe.sh /opt/astroai/bin/ray-network-probe.sh
+COPY scripts/lib/ray-version.sh /opt/astroai/lib/ray-version.sh
+RUN chmod a+rx /opt/astroai/bin/start-ray-worker.sh /opt/astroai/bin/ray-network-probe.sh \
+    /opt/astroai/lib/ray-version.sh \
+    && [[ "$(command -v ray)" == /opt/astroai/venv/improc/bin/ray ]]

@@ -320,3 +320,32 @@ RUN chmod a+r /opt/astroai/specproc-smoke.py \
          /opt/astroai/venv/specproc/bin/python /opt/astroai/specproc-smoke.py \
     && rm -rf /opt/astroai/pymoog-home/.sme /opt/astroai/pymoog-home/.cache /root/.sme /root/.cache \
          /tmp/pz-numba /tmp/pz-synthesis /opt/astroai/payne-zero/.cache
+
+# Ray worker image: a pool with image=specproc and
+# cmd=/opt/astroai/bin/start-ray-worker.sh joins the head through the env
+# contract in docs/RAY.md. Its tasks run in the specproc venv, the image's only
+# Python venv and its default python (first on PATH, the shared PYTHON_VERSION,
+# cu126 torch with Payne Zero, torchfits, xmatcher and torchgaiaxp). Ray at the
+# config/ray-deps.txt pin goes into it (cluster ABI). It only adds packages:
+# install-ray-venv.sh fails the build if it would move the torch/numpy/scipy
+# stack. Last layer, so a Ray bump does not rebuild the venv. Sessions and jobs
+# keep their startup: only the worker command reads ASTROAI_RAY_VENV.
+# RAY_IMAGE_TAG comes from base.
+COPY config/ray-deps.txt /tmp/ray-deps.txt
+COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
+RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
+    && RAY_VENV_PROTECT="torch numpy scipy numba astropy jax jaxlib torchfits xmatcher torchgaiaxp" \
+       bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/specproc /tmp/ray-deps.txt \
+    && /opt/astroai/venv/specproc/bin/python -c "import ray, torch, torchfits, xmatcher, torchgaiaxp, astropy, scipy; from ray.job_submission import JobSubmissionClient; assert '+cu' in torch.__version__, torch.__version__; print('ray', ray.__version__, 'torch', torch.__version__)" \
+    && rm -f /tmp/ray-deps.txt \
+    && uv cache clean \
+    && rm -rf /root/.cache
+
+ENV ASTROAI_RAY_VENV=/opt/astroai/venv/specproc
+
+COPY ray/worker/start-worker.sh /opt/astroai/bin/start-ray-worker.sh
+COPY scripts/ray-network-probe.sh /opt/astroai/bin/ray-network-probe.sh
+COPY scripts/lib/ray-version.sh /opt/astroai/lib/ray-version.sh
+RUN chmod a+rx /opt/astroai/bin/start-ray-worker.sh /opt/astroai/bin/ray-network-probe.sh \
+    /opt/astroai/lib/ray-version.sh \
+    && [[ "$(command -v ray)" == /opt/astroai/venv/specproc/bin/ray ]]

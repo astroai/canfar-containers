@@ -7,8 +7,9 @@ if [[ "${RAY_NETWORK_PROBE:-}" == "1" ]]; then
     exec /opt/astroai/bin/ray-network-probe.sh
 fi
 
-# ASTROAI_RAY_VENV: the venv that runs Ray (/opt/canfar; the improc venv in
-# ray-worker-improc). RAY_BIN / PYTHON_BIN override single binaries.
+# ASTROAI_RAY_VENV: the venv that runs Ray (/opt/canfar in ray-worker; the
+# science venv in improc and specproc). RAY_BIN / PYTHON_BIN override single
+# binaries.
 RAY_BIN="${RAY_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/ray}"
 PYTHON_BIN="${PYTHON_BIN:-${ASTROAI_RAY_VENV:-/opt/canfar}/bin/python}"
 

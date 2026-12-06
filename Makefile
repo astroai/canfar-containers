@@ -39,8 +39,8 @@ DEFAULT_IMAGES := \
 	studio improc-studio specproc-studio \
 	terminal
 
-# Buildable, not in build-all
-EXTRA_IMAGES := ray-worker-improc
+# Buildable, not in build-all (none at the moment)
+EXTRA_IMAGES :=
 
 ALL_IMAGES := $(DEFAULT_IMAGES) $(EXTRA_IMAGES)
 
@@ -82,6 +82,7 @@ help:
 	@echo "  make test-improc-local | test-specproc-local | test-base-local"
 	@echo "  make test-agent-local       agent command matrix (all session images)"
 	@echo "  make test-ray [SMOKE=1]     Ray container + local cluster + UI"
+	@echo "  make test-ray-science       improc + specproc as Ray workers on a local head"
 	@echo "  make test-canfar | test-canfar-agents | test-canfar-session"
 	@echo "  make test-canfar-ray | test-canfar-ray-autoscale | test-canfar-ray-contributed | test-canfar-ray-gpu"
 	@echo "  make test-host              docker-free host self-checks"
@@ -322,6 +323,13 @@ test-ray: build-ray build-base ## Ray image checks + local cluster join + UI
 	./scripts/test-ray-ui-local.sh $(if $(filter 1,$(SMOKE)),--smoke,)
 	$(if $(filter 1,$(SMOKE)),,./scripts/test-ray-scenarios-local.sh)
 	./scripts/test-astroai-lab-loop.sh $(if $(filter 1,$(SMOKE)),--smoke,)
+
+# improc and specproc as Ray workers next to a ray-manager head (build them
+# and ray-manager at BUILD_TAG first; not in test-ray: the images are large).
+.PHONY: test-ray-science
+test-ray-science: ## improc + specproc workers join a local head and run a task each
+	chmod +x scripts/test-ray-science-local.sh ray/worker/start-worker.sh
+	TAG=$(BUILD_TAG) ./scripts/test-ray-science-local.sh
 
 test-improc-local: ## verify improc CLIs (build first: make build-improc)
 	chmod +x scripts/test-improc-local.sh
