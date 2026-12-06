@@ -1,8 +1,10 @@
 #!/bin/bash
 # Owner gate on a contributed image's :5000 front (docs/SECURITY.md), against
-# a stub CADC whoami: no cookie and another user's cookie get 401, the owner's
-# cookie gets through (HTTP and WebSocket), loopback bypasses the gate, the
-# health path answers without a cookie, and whoami down gives 503.
+# a stub CADC whoami and login: no cookie and another user's cookie get the
+# login form (401); the form refuses a wrong password and other users, and the
+# owner's password gives a session cookie that gets through (HTTP and
+# WebSocket); a CADC_SSO cookie still works; loopback bypasses the gate; the
+# health path answers without a cookie; whoami down gives 503.
 #
 # Usage: ./scripts/test-owner-gate-local.sh <studio|terminal|openscience|openresearch>
 #   BUILD_TAG / TAG pick the tag (default local); GATE_TEST_PREFIX prefixes
@@ -39,15 +41,28 @@ case "${IMAGE}" in
 esac
 
 docker network create "${NET}" >/dev/null
-# Stub whoami: owner-cookie is the owner, other-cookie someone else, else 401.
+# Stub CADC: whoami knows owner-cookie (the owner), other-cookie (someone
+# else) and the Bearer token owner-token; login gives owner-token for
+# testuser / owner-pass-123, else 401.
 # shellcheck disable=SC2016
 docker run -d --name "${STUB}" --network "${NET}" --network-alias whoami \
     --entrypoint python3 "${FULL_IMAGE}" -c '
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 USERS = {"owner-cookie": "testuser", "other-cookie": "someoneelse"}
 class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        f = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        ok = f.get("username") == ["testuser"] and f.get("password") == ["owner-pass-123"]
+        body = b"owner-token" if ok else b""
+        self.send_response(200 if ok else 401)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
     def do_GET(self):
         v = (self.headers.get("Cookie") or "").partition("CADC_SSO=")[2]
+        if self.headers.get("Authorization") == "Bearer owner-token":
+            v = "owner-cookie"
         if v in USERS:
             self.send_response(302)
             self.send_header("Location", "https://stub/ac/users/%s?idType=http" % USERS[v])
@@ -62,6 +77,7 @@ ThreadingHTTPServer(("0.0.0.0", 8080), H).serve_forever()
 docker run -d --name "${NAME}" --network "${NET}" -u "$(id -u):$(id -g)" \
     -e HOME=/arc/home/testuser -e USER=testuser -e skaha_username=testuser \
     -e skaha_sessionid=gate01 -e CANFAR_WHOAMI_URL=http://whoami:8080/ac/whoami \
+    -e CANFAR_LOGIN_URL=http://whoami:8080/ac/login \
     -v "${HOME_DIR}:/arc/home/testuser" -v "${SCRATCH}:/scratch" \
     -p 127.0.0.1::5000 "${FULL_IMAGE}" /skaha/startup.sh >/dev/null
 PORT="$(docker port "${NAME}" 5000/tcp | head -1 | sed 's/.*://')"
@@ -89,7 +105,7 @@ code() { curl -s -o "${HOME_DIR}/.body" -m 30 -w '%{http_code}' "$@" || true; }
 past_gate() {
     [[ "$1" != 401 && "$1" != 000 ]] && ! grep -qE "Log in to CANFAR|Cannot check your CANFAR login|does not know its owner" "${HOME_DIR}/.body"
 }
-# ws <path> [cookie]: the status line of a WebSocket upgrade through :5000.
+# ws <path> [cookie header]: the status line of a WebSocket upgrade through :5000.
 ws() {
     python3 - "${PORT}" "$1" "${2:-}" <<'PY'
 import base64, os, socket, sys
@@ -99,7 +115,7 @@ req = (f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n
        f"Connection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\n"
        f"Sec-WebSocket-Version: 13\r\nOrigin: http://127.0.0.1:{port}\r\n")
 if cookie:
-    req += f"Cookie: CADC_SSO={cookie}\r\n"
+    req += f"Cookie: {cookie}\r\n"
 s.sendall((req + "\r\n").encode())
 data = b""
 while b"\r\n" not in data:
@@ -114,13 +130,38 @@ PY
 c="$(code "${BASE}/_canfar/healthz")"
 [[ "${c}" == 200 && "$(cat "${HOME_DIR}/.body")" == ok ]] && pass "health path: 200 ok without a cookie" || fail "health path: ${c}"
 
-c="$(code "${BASE}/")"
-if [[ "${c}" == 401 ]] && grep -q "Log in to CANFAR, then reload" "${HOME_DIR}/.body" \
-    && grep -q "science-portal" "${HOME_DIR}/.body" && ! grep -q "token=" "${HOME_DIR}/.body"; then
-    pass "no cookie: 401 login page, no dsh token"
+PFX=/session/contrib/gate01
+c="$(code "${BASE}${PFX}/")"
+if [[ "${c}" == 401 ]] && grep -q 'name="password"' "${HOME_DIR}/.body" \
+    && grep -q "action=\"${PFX}/_canfar/login\"" "${HOME_DIR}/.body" && ! grep -q "token=" "${HOME_DIR}/.body"; then
+    pass "no cookie: 401 login form, no dsh token"
 else
     fail "no cookie: ${c}"
 fi
+# login <user> <password>: status; headers in .hdr.
+login() {
+    curl -s -o "${HOME_DIR}/.body" -D "${HOME_DIR}/.hdr" -m 30 -w '%{http_code}' \
+        -H "Origin: ${BASE}" -H "X-Forwarded-Proto: https" \
+        --data-urlencode "username=$1" --data-urlencode "password=$2" \
+        --data-urlencode "next=${PFX}/" "${BASE}${PFX}/_canfar/login" || true
+}
+c="$(login testuser wrong-pass)"
+[[ "${c}" == 401 ]] && grep -q "Wrong username or password" "${HOME_DIR}/.body" \
+    && ! grep -qi "^set-cookie" "${HOME_DIR}/.hdr" && pass "login, wrong password: 401" || fail "login, wrong password: ${c}"
+c="$(login someoneelse whatever)"
+[[ "${c}" == 403 ]] && pass "login as another user: 403" || fail "login as another user: ${c}"
+c="$(login testuser owner-pass-123)"
+GATE_COOKIE="$(grep -i '^set-cookie: canfar_gate=' "${HOME_DIR}/.hdr" | head -1 | sed 's/^[^:]*: //; s/;.*//' | tr -d '\r')"
+if [[ "${c}" == 303 && -n "${GATE_COOKIE}" ]] && grep -qi "^set-cookie:.*Path=${PFX};.*HttpOnly" "${HOME_DIR}/.hdr" \
+    && grep -qi "^location: ${PFX}/" "${HOME_DIR}/.hdr"; then
+    pass "login, owner's password: 303 + session cookie"
+else
+    fail "login, owner's password: ${c}"
+fi
+c="$(code -H "Cookie: ${GATE_COOKIE}" "${BASE}${PFX}/")"
+past_gate "${c}" && pass "session cookie: past the gate (${c})" || fail "session cookie: ${c}"
+c="$(code -H "Cookie: canfar_gate=forged-value" "${BASE}${PFX}/")"
+[[ "${c}" == 401 ]] && pass "forged session cookie: 401" || fail "forged session cookie: ${c}"
 c="$(code -H "Cookie: CADC_SSO=other-cookie" "${BASE}/")"
 [[ "${c}" == 401 ]] && pass "another user's login: 401" || fail "another user's login: ${c}"
 c="$(code -H "Cookie: CADC_SSO=owner-cookie" "${BASE}/")"
@@ -128,19 +169,21 @@ past_gate "${c}" && pass "owner's login: past the gate (${c})" || fail "owner's 
 
 line="$(ws "${WS_PATH}")"
 [[ "${line}" == *" 401 "* ]] && pass "WebSocket without a cookie refused (${line})" || fail "WebSocket without a cookie: ${line}"
-line="$(ws "${WS_PATH}" other-cookie)"
+line="$(ws "${WS_PATH}" CADC_SSO=other-cookie)"
 [[ "${line}" == *" 401 "* ]] && pass "WebSocket with another user's login refused" || fail "WebSocket, other user: ${line}"
 # Tools that start on first use (Studio's terminal tab) start on this GET.
 code -H "Cookie: CADC_SSO=owner-cookie" "${BASE}${WS_WARM}" >/dev/null
 line=""
 for _ in $(seq 1 30); do
-    line="$(ws "${WS_PATH}" owner-cookie)"
+    line="$(ws "${WS_PATH}" CADC_SSO=owner-cookie)"
     [[ "${line}" == *" 101 "* ]] && break
     [[ "${WS_101}" == 1 ]] || break
     sleep 2
 done
 if [[ "${WS_101}" == 1 ]]; then
     [[ "${line}" == *" 101 "* ]] && pass "WebSocket with the owner's login: 101" || fail "WebSocket, owner: ${line}"
+    line="$(ws "${WS_PATH}" "${GATE_COOKIE}")"
+    [[ "${line}" == *" 101 "* ]] && pass "WebSocket with the session cookie: 101" || fail "WebSocket, session cookie: ${line}"
 else
     [[ "${line}" != *" 401 "* && "${line}" != *" 503 "* ]] \
         && pass "WebSocket with the owner's login passes the gate (${line})" || fail "WebSocket, owner: ${line}"
@@ -157,10 +200,11 @@ c="$(code -H "Cookie: CADC_SSO=fresh-cookie" "${BASE}/")"
 c="$(code -H "Cookie: CADC_SSO=owner-cookie" "${BASE}/")"
 past_gate "${c}" && pass "owner still in while whoami is down (cached, ${c})" || fail "cached owner: ${c}"
 
-if docker logs "${NAME}" 2>&1 | grep -qE "owner-cookie|other-cookie|fresh-cookie"; then
-    fail "a cookie value reached the session log"
+GATE_VALUE="${GATE_COOKIE#canfar_gate=}"
+if docker logs "${NAME}" 2>&1 | grep -qE "owner-cookie|other-cookie|fresh-cookie|owner-pass-123|wrong-pass|owner-token|${GATE_VALUE:-no-gate-cookie}"; then
+    fail "a cookie, password or token reached the session log"
 else
-    pass "no cookie value in the session log"
+    pass "no cookie, password or token in the session log"
 fi
 
 if (( fails )); then
