@@ -142,6 +142,27 @@ docker exec "${NAME}" sh -c 'tr "\0" "\n" </proc/$(pgrep -f "node /opt/astroai/b
 python3 "$(dirname "$0")/lib/studio_jupyter_origin_check.py" "${BASE}" \
     || fail "Jupyter same-origin / cross-site check"
 
+# Terminal: the page sits below the tab strip (a viewport-sized terminal hid its
+# top rows, tmux status and the first prompt, under the strip), and the shell
+# prompt arrives over the WebSocket before any input.
+term_page="$(req -H 'Sec-Fetch-Dest: document' "${BASE}/terminal/")"
+grep -q 'astroai-tabs-config' <<<"${term_page}" || fail "Terminal page has no tab strip"
+grep -q 'body{position:relative}' <<<"${term_page}" \
+    || fail "Terminal fills the viewport, so the tab strip covers its top rows"
+docker exec "${NAME}" node --input-type=module -e '
+import { createRequire } from "node:module";
+const WebSocket = createRequire("/opt/ghostty-web/package.json")("ws");
+const ws = new WebSocket(process.argv[1]);
+let out = "";
+const give = setTimeout(() => { console.log(JSON.stringify(out.slice(-300))); process.exit(1); }, 20000);
+ws.on("message", (d) => {
+  out += d.toString();
+  if (/[$#❯] /.test(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ""))) { clearTimeout(give); process.exit(0); }
+});
+ws.on("error", (e) => { console.log(e.message); process.exit(1); });
+' "ws://127.0.0.1:5000/session/contrib/${SESSION_ID}/terminal/ws?cols=100&rows=30" \
+    || fail "Terminal showed no shell prompt before input"
+
 # The Lab itself only trusts the proxy's bearer.
 direct="$(docker exec "${NAME}" curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:4792/api/state)"
 [[ "${direct}" == "401" ]] || fail "Lab answered ${direct} without the bearer"

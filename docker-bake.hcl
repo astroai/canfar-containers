@@ -62,11 +62,13 @@ group "release" {
   ]
 }
 
-group "improc" {
+# Families. Not named improc/specproc: a group shadows the target of the same
+# name, and `make build/improc` must build the single image.
+group "improc-family" {
   targets = ["improc", "improc-studio"]
 }
 
-group "specproc" {
+group "specproc-family" {
   targets = ["specproc", "specproc-studio"]
 }
 
@@ -170,6 +172,8 @@ target "ray-manager" {
 }
 
 # Headless astronomy image-processing CLIs (FITS/HDF5). Parent of improc-studio.
+# Also a Ray worker image: Ray in the improc venv, worker cmd
+# /opt/astroai/bin/start-ray-worker.sh (docs/RAY.md).
 target "improc" {
   context    = "."
   dockerfile = "dockerfiles/improc/Dockerfile"
@@ -177,23 +181,6 @@ target "improc" {
     "${REGISTRY}/${OWNER}/base:${TAG}" = "target:base"
   }
   tags = ["${REGISTRY}/${OWNER}/improc:${TAG}"]
-  args = {
-    REGISTRY = "${REGISTRY}"
-    OWNER    = "${OWNER}"
-    TAG      = "${TAG}"
-  }
-}
-
-# Ray worker on improc: tasks run in the improc science venv (node pool
-# image=ray-worker-improc). Not in build-all: improc is large; build it when
-# a pool needs it (make build-ray-worker-improc).
-target "ray-worker-improc" {
-  context    = "."
-  dockerfile = "dockerfiles/ray-worker-improc/Dockerfile"
-  contexts = {
-    "${REGISTRY}/${OWNER}/improc:${TAG}" = "target:improc"
-  }
-  tags = ["${REGISTRY}/${OWNER}/ray-worker-improc:${TAG}"]
   args = {
     REGISTRY = "${REGISTRY}"
     OWNER    = "${OWNER}"
@@ -220,7 +207,8 @@ target "improc-studio" {
 }
 
 # Headless spectroscopy stack (in build-all / release). Vendors pPXF and MOOG —
-# catalog image with redistribution caveats; see docs/OPERATORS.md.
+# catalog image with redistribution caveats; see docs/OPERATORS.md. Also a Ray
+# worker image, like improc (Ray in the specproc venv).
 target "specproc" {
   context    = "."
   dockerfile = "dockerfiles/specproc/Dockerfile"

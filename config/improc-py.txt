@@ -26,9 +26,10 @@ tweakwcs
 weightmask
 
 # Torch astronomy / regression stack (needs torch>=2.14.1; pinned in Dockerfile)
-torchfits
+torchfits>=1.4.0
 torchsky
 torchregress
+xmatcher>=0.7.2
 
 # Modern difference-image analysis (DIA)
 sfft

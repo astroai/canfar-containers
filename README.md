@@ -38,8 +38,8 @@ flowchart TB
 | Image | Use for | Skaha type |
 |-------|---------|------------|
 | `base` | Headless parent (CI / batch) | — |
-| `improc` | Astronomy FITS/HDF5 CLIs | Headless |
-| `specproc` | Spectroscopy stack (pPXF and MOOG) | Headless |
+| `improc` | Astronomy FITS/HDF5 CLIs; also a Ray worker image (pool `image=improc`) | Headless |
+| `specproc` | Spectroscopy stack (pPXF and MOOG); also a Ray worker image (pool `image=specproc`) | Headless |
 | `openscience` | OpenScience research workspace | Contributed |
 | `openresearch` | OpenResearch (`orx`) autoresearch dashboard | Contributed |
 | `ray-worker` | Ray worker CPU or GPU (manager-launched) | Headless |

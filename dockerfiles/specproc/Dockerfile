@@ -256,9 +256,10 @@ RUN set -euo pipefail \
 # Payne Zero (BSD-3): 1D LTE atmospheres (numba, CPU) and spectral synthesis
 # (PyTorch, CUDA). It needs torch, so this layer adds CUDA 12 torch from the
 # cu126 index (the CUDA line improc uses); iNNterpol and the pyKurucz emulator
-# can use it too. The checkout is the install (its data paths are relative to
-# it). Only the small LFS objects are pulled: the physics tables and the three
-# initializer checkpoints (~140 MB). The 7.3 GB source catalogs are the mount
+# can use it too, and torchfits, xmatcher and torchgaiaxp install in the same
+# transaction so they share it (no second torch from PyPI). The checkout is
+# the install (its data paths are relative to it). Only the small LFS objects
+# are pulled: the physics tables and the three initializer checkpoints (~140 MB). The 7.3 GB source catalogs are the mount
 # (payne-zero/source_catalogs). Numba and synthesis caches go to scratch
 # (specproc-profile.sh), so nothing is prewarmed here.
 RUN set -euo pipefail \
@@ -275,8 +276,10 @@ RUN set -euo pipefail \
          --extra-index-url https://pypi.org/simple \
          --index-strategy unsafe-best-match \
          "torch==2.14.1+cu126" \
+         "torchfits>=1.4.0" "xmatcher>=0.7.2" "torchgaiaxp>=0.4.0" \
          -e "${PZ}" \
-    && "${PY}" -c "import torch; assert '+cu' in torch.__version__, torch.__version__" \
+    && "${PY}" -c "import torch, torchfits, xmatcher, torchgaiaxp; assert '+cu' in torch.__version__, torch.__version__" \
+    && /opt/astroai/venv/specproc/bin/xmatcher --help >/dev/null \
     && "${PY}" "${PZ}/payne_zero_atmosphere/install_runtime_data.py" install-initializers \
          --generated-manifest "${PZ}/source_data_files/generated_asset_manifest.json" \
          --source-root "${PZ}/source_data_files" \
@@ -317,3 +320,32 @@ RUN chmod a+r /opt/astroai/specproc-smoke.py \
          /opt/astroai/venv/specproc/bin/python /opt/astroai/specproc-smoke.py \
     && rm -rf /opt/astroai/pymoog-home/.sme /opt/astroai/pymoog-home/.cache /root/.sme /root/.cache \
          /tmp/pz-numba /tmp/pz-synthesis /opt/astroai/payne-zero/.cache
+
+# Ray worker image: a pool with image=specproc and
+# cmd=/opt/astroai/bin/start-ray-worker.sh joins the head through the env
+# contract in docs/RAY.md. Its tasks run in the specproc venv, the image's only
+# Python venv and its default python (first on PATH, the shared PYTHON_VERSION,
+# cu126 torch with Payne Zero, torchfits, xmatcher and torchgaiaxp). Ray at the
+# config/ray-deps.txt pin goes into it (cluster ABI). It only adds packages:
+# install-ray-venv.sh fails the build if it would move the torch/numpy/scipy
+# stack. Last layer, so a Ray bump does not rebuild the venv. Sessions and jobs
+# keep their startup: only the worker command reads ASTROAI_RAY_VENV.
+# RAY_IMAGE_TAG comes from base.
+COPY config/ray-deps.txt /tmp/ray-deps.txt
+COPY scripts/lib/install-ray-venv.sh /opt/astroai/lib/install-ray-venv.sh
+RUN chmod a+rx /opt/astroai/lib/install-ray-venv.sh \
+    && RAY_VENV_PROTECT="torch numpy scipy numba astropy jax jaxlib torchfits xmatcher torchgaiaxp" \
+       bash /opt/astroai/lib/install-ray-venv.sh /opt/astroai/venv/specproc /tmp/ray-deps.txt \
+    && /opt/astroai/venv/specproc/bin/python -c "import ray, torch, torchfits, xmatcher, torchgaiaxp, astropy, scipy; from ray.job_submission import JobSubmissionClient; assert '+cu' in torch.__version__, torch.__version__; print('ray', ray.__version__, 'torch', torch.__version__)" \
+    && rm -f /tmp/ray-deps.txt \
+    && uv cache clean \
+    && rm -rf /root/.cache
+
+ENV ASTROAI_RAY_VENV=/opt/astroai/venv/specproc
+
+COPY ray/worker/start-worker.sh /opt/astroai/bin/start-ray-worker.sh
+COPY scripts/ray-network-probe.sh /opt/astroai/bin/ray-network-probe.sh
+COPY scripts/lib/ray-version.sh /opt/astroai/lib/ray-version.sh
+RUN chmod a+rx /opt/astroai/bin/start-ray-worker.sh /opt/astroai/bin/ray-network-probe.sh \
+    /opt/astroai/lib/ray-version.sh \
+    && [[ "$(command -v ray)" == /opt/astroai/venv/specproc/bin/ray ]]
