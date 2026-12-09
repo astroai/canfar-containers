@@ -171,10 +171,16 @@ RUN chmod a+r /opt/openvscode-server/data/Machine/settings.json
 # Agents live on $SCRATCH: the Lab installs the newest version at every session
 # start and on Update. Their own self-updaters would write into $HOME (/arc,
 # slow and shared), so they are off. omp updates its own $SCRATCH binary.
+# canfar-lab exports the same set in its shell hook (bin_root.AGENT_SESSION_ENV)
+# for older images; keep the two in step. Values checked against each CLI
+# (2026-12): Antigravity wants "true", Copilot "false".
 ENV DISABLE_AUTOUPDATER=1 \
     OPENCODE_DISABLE_AUTOUPDATE=1 \
-    AGY_CLI_DISABLE_AUTO_UPDATE=1 \
-    PI_SKIP_VERSION_CHECK=1
+    AGY_CLI_DISABLE_AUTO_UPDATE=true \
+    PI_SKIP_VERSION_CHECK=1 \
+    COPILOT_AUTO_UPDATE=false \
+    GROK_DISABLE_AUTOUPDATER=1 \
+    OMP_SKIP_SETUP=1
 
 # 4. canfar-lab with `canfar lab web` (the Settings tab) and `canfar lab
 #    config workspace` (code folder); fails the build when the installed release
