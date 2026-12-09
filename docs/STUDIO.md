@@ -32,13 +32,25 @@ and a **Try again** link; background requests from an open tab never restart it.
 
 New users get a short checklist: an API key for Chat (DeepSeek is the
 cheapest; OpenCode Zen, Gemini, OpenAI and Anthropic also work),
-optional agents (Claude Code, Codex, Antigravity, OpenCode, Pi, Oh My Pi), the
-code folder and automatic saves. Keys are kept in `~/.canfar/lab/.env` and in
-dsh's `~/.dsh/.credentials.yaml`, synced both ways; dsh's own Settings → Models
-edits the same keys.
+optional agents (Claude Code, Codex, Antigravity, Grok Build (Cursor),
+OpenCode, Pi, Oh My Pi, GitHub Copilot), the code folder and automatic saves.
+Each agent card takes its own key, or says how to sign in with an account.
+A key is checked with its provider before it is saved; a rejected key shows
+the provider's own message and is not saved. Keys are kept in
+`~/.canfar/lab/.env` and in dsh's `~/.dsh/.credentials.yaml`, synced both ways;
+dsh's own Settings → Models edits the same keys. Terminal tabs that are already
+open pick up a saved or cleared key at their next prompt.
 
 Agents live on `$SCRATCH` and are reinstalled at the latest version when a
-session starts. Code is in `$SCRATCH/src` by default (or a folder you pick);
+session starts. Their self-updaters are off in the image (see the `ENV` block
+in `dockerfiles/studio/Dockerfile`), and the program folders they would fill
+under `$HOME` (Claude and Cursor versions, the Grok Build host, Copilot's
+package, Codex's app-server daemon) are links to `$SCRATCH`. canfar-lab also
+turns off Codex's background daemon in a session and points Codex's MCP
+servers at the `$SCRATCH` caches (they would fill `~/.npm` and `~/.cache/uv`).
+OpenCode is OpenCode 2; its database and the background service it starts
+for the terminal client keep their files under the `$SCRATCH` XDG folders.
+Code is in `$SCRATCH/src` by default (or a folder you pick);
 Settings snapshots it to `/arc` and brings the latest snapshot back into an
 empty scratch folder at the next start.
 
