@@ -46,7 +46,7 @@ ARG WS_VERSION
 
 LABEL io.canfar.skaha.session.type="contributed" \
       org.opencontainers.image.title="CANFAR Studio" \
-      org.opencontainers.image.description="Coding agents (dsh chat + Claude Code, Codex, Antigravity, OpenCode, Pi, Oh My Pi), JupyterLab, marimo and VS Code with save/restore and Ray for CANFAR" \
+      org.opencontainers.image.description="Coding agents (dsh chat + Claude Code, Codex, Antigravity, Grok Build, OpenCode, Pi, Oh My Pi, GitHub Copilot), JupyterLab, marimo and VS Code with save/restore and Ray for CANFAR" \
       org.opencontainers.image.source="https://github.com/astroai/canfar-containers"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

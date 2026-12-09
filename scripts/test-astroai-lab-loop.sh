@@ -75,9 +75,20 @@ if [[ "'"${SMOKE}"'" -eq 1 ]]; then
     canfar-lab status --json | head -1
     echo "SMOKE_OK_${layout}"
 else
+    # Code lives in $SCRATCH/src unless Settings names another folder; a
+    # local user who mounts code at /srcdir picks it. The choice is kept in
+    # the shared test home, so each layout sets its own.
+    if [[ "${layout}" == bind ]]; then
+        canfar-lab config workspace set custom /srcdir >/dev/null
+    else
+        canfar-lab config workspace set scratch >/dev/null
+    fi
     pixi init "loopdemo-${layout}" --no-progress
     cd "loopdemo-${layout}"
-    canfar-lab save "loopdemo-${layout}"
+    # A folder outside $SCRATCH is kept as branches (it persists on /arc);
+    # this test deletes it, so the bind layout packs the files themselves.
+    code=auto; [[ "${layout}" == bind ]] && code=tar
+    canfar-lab save "loopdemo-${layout}" --code "${code}"
 
     # Fresh work tree (same HOME — simulates new session, same /arc/home)
     rm -rf "${WORK}/loopdemo-${layout}"
