@@ -47,7 +47,10 @@ in `dockerfiles/studio/Dockerfile`), and the program folders they would fill
 under `$HOME` (Claude and Cursor versions, the Grok Build host, Copilot's
 package, Codex's app-server daemon) are links to `$SCRATCH`. canfar-lab also
 turns off Codex's background daemon in a session and points Codex's MCP
-servers at the `$SCRATCH` caches (they would fill `~/.npm` and `~/.cache/uv`). Code is in `$SCRATCH/src` by default (or a folder you pick);
+servers at the `$SCRATCH` caches (they would fill `~/.npm` and `~/.cache/uv`).
+OpenCode is OpenCode 2; its database and the background service it starts
+for the terminal client keep their files under the `$SCRATCH` XDG folders.
+Code is in `$SCRATCH/src` by default (or a folder you pick);
 Settings snapshots it to `/arc` and brings the latest snapshot back into an
 empty scratch folder at the next start.
 
